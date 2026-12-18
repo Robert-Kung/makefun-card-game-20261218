@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 140"><rect width="100" height="140" rx="9" fill="#123A40"/>
+<svg x="10" y="12" width="80" height="116" viewBox="10 12 80 116"><path d="M-120 12L0 132M0 12L-120 132M-104 12L16 132M16 12L-104 132M-88 12L32 132M32 12L-88 132M-72 12L48 132M48 12L-72 132M-56 12L64 132M64 12L-56 132M-40 12L80 132M80 12L-40 132M-24 12L96 132M96 12L-24 132M-8 12L112 132M112 12L-8 132M8 12L128 132M128 12L8 132M24 12L144 132M144 12L24 132M40 12L160 132M160 12L40 132M56 12L176 132M176 12L56 132M72 12L192 132M192 12L72 132M88 12L208 132M208 12L88 132M104 12L224 132M224 12L104 132M120 12L240 132M240 12L120 132M136 12L256 132M256 12L136 132" stroke="#174449" stroke-width="2"/></svg>
+<rect x="5" y="5" width="90" height="130" rx="7" fill="none" stroke="#D9A441" stroke-width="3"/>
+<rect x="10" y="11" width="80" height="118" rx="4" fill="none" stroke="#7A5A1E" stroke-width="1.5"/>
+<circle cx="50" cy="70" r="25" fill="#0B262B" stroke="#D9A441" stroke-width="3"/>
+<path d="M50 47L55 65L73 70L55 75L50 93L45 75L27 70L45 65Z" fill="#D9A441"/>
+<path d="M50 56L53 67L64 70L53 73L50 84L47 73L36 70L47 67Z" fill="#F7C35A"/>
+<circle cx="50" cy="70" r="4" fill="#FFF1C2"/>
+<g fill="#D9A441"><circle cx="16" cy="17" r="3"/><circle cx="84" cy="17" r="3"/><circle cx="16" cy="123" r="3"/><circle cx="84" cy="123" r="3"/></g></svg>

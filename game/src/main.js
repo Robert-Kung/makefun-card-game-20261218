@@ -1,4 +1,4 @@
-// main.js — wires the engine, rivals, renderer, UI, audio and input into one game loop,
+// main.js — wires the engine, rivals, renderer, UI, motion, audio and input into one game loop,
 // and builds the deterministic `?shot=table|title|victory|defeat` showcase states.
 
 import { SUITS, makeInstance } from './cards.js';
@@ -8,6 +8,7 @@ import { createTableRenderer } from './table-renderer.js';
 import { createAudio } from './audio.js';
 import { bindInput } from './input.js';
 import { createUI } from './ui.js';
+import { setStill, dealHand, flipReveal, snapToPier, clashImpact, victoryFlourish, defeatDouse } from './motion.js';
 
 const root = document.getElementById('app');
 const stage = document.getElementById('stage');
@@ -45,6 +46,7 @@ function freshView() {
     displayHp: null,
     mood: 'neutral',
     speech: '',
+    impactPier: null,
     muted: audio.muted,
     defeated: game.defeated,
   };
@@ -63,9 +65,16 @@ function updateLinks() {
   const s = game.duel;
   if (!s || game.screen !== 'duel' || view.resolving) {
     renderer.setLinks([]);
+    renderer.setTrail(null);
     return;
   }
   const links = [];
+  // Every label rides the open lane between the rival row and your row of cards.
+  const lane = (i) => {
+    const you = ui.slotRect(i, 'you');
+    const foe = ui.slotRect(i, 'foe');
+    return (foe.y + foe.h + you.y) / 2;
+  };
   s.piers.forEach((pier, i) => {
     const bd = cardPower(s.piers, 'player', i);
     if (!bd) return;
@@ -75,9 +84,9 @@ function updateLinks() {
     const counter = bd.parts.find((p) => p.tag === 'counter');
     if (counter) {
       links.push({
-        x1: you.x + 16, y1: you.y + 6, x2: foe.x + 16, y2: foe.y + foe.h - 6, bend: -44,
-        color: SUITS[bd.card.suit].glow, label: `COUNTER +${counter.value}`,
-        lx: you.x + 34, ly: foe.y + foe.h + 26,
+        x1: you.x + 16, y1: you.y + 6, x2: foe.x + 16, y2: foe.y + foe.h - 6, bend: -40,
+        color: SUITS[bd.card.suit].glow, label: view.impactPier === i ? null : `COUNTER +${counter.value}`,
+        lx: you.x + you.w / 2, ly: lane(i),
       });
     }
     if (bd.card.suit === 'gilt') {
@@ -85,14 +94,20 @@ function updateLinks() {
         if (!s.piers[j] || !s.piers[j].player) continue;
         const nb = ui.slotRect(j, 'you');
         const bonus = cardPower(s.piers, 'player', j).parts.find((p) => p.tag === 'catalyst');
+        const ly = lane(i);
         links.push({
-          x1: you.x + you.w / 2, y1: you.y + 8, x2: nb.x + nb.w / 2, y2: nb.y + 8, lift: 72,
+          x1: you.x + you.w / 2, y1: you.y + 8, x2: nb.x + nb.w / 2, y2: nb.y + 8, lift: 2 * (you.y + 8 - ly),
           color: '#FFD36B', label: `GILT CATALYST +${bonus ? bonus.value : 2}`,
+          lx: 0.75 * (you.x + you.w / 2) + 0.25 * (nb.x + nb.w / 2), ly, // sits by its gilt source
         });
       }
     }
   });
   renderer.setLinks(links);
+  // The selected card's flight path to the pier under the pointer.
+  const from = view.selected !== null && ui.elementRect(`[data-hand-index="${view.selected}"] .card`);
+  const to = from && view.hoverPier !== null && !s.piers[view.hoverPier].player && ui.slotRect(view.hoverPier, 'you');
+  renderer.setTrail(to ? { x1: from.x + from.w / 2, y1: from.y + 10, x2: to.x + 6, y2: to.y + to.h * 0.55 } : null);
 }
 
 function speak(event, text) {
@@ -132,6 +147,8 @@ function nextTurn() {
   view.resolving = false;
   speak(s.turn === 1 ? 'intro' : 'telegraph');
   render();
+  dealHand(root.querySelectorAll('#hand .card'), document.getElementById('deckStack'), scale);
+  dealHand(root.querySelectorAll('.slot-foe > .card'), document.getElementById('rivalHand'), scale);
   for (let k = 0; k < 5; k += 1) setTimeout(() => audio.play('deal'), k * 80);
 }
 
@@ -165,19 +182,33 @@ function deployTo(pier) {
   audio.play('snap');
   render();
   const slot = ui.slotRect(pier, 'you');
-  renderer.burst(slot.x + slot.w / 2, slot.y + 10, SUITS[res.card.suit].glow, 22, 180);
+  snapToPier(root.querySelector(`[data-slot="you-${pier}"] .card`), renderer, SUITS[res.card.suit].glow, { x: slot.x + slot.w / 2, y: slot.y + 10 });
   const bd = cardPower(s.piers, 'player', pier);
   if (bd.parts.some((p) => p.tag === 'counter')) {
     audio.play('chime');
-    ui.floatText(slot.x + slot.w / 2, slot.y - 10, 'COUNTER +2', 'good');
+    counterImpact(pier);
     speak('countered');
     render();
+    setTimeout(() => {
+      view.impactPier = null;
+      render();
+    }, 1200);
   }
   if (res.card.suit === 'gilt') ui.floatText(slot.x + slot.w / 2, slot.y + 30, '+1 LANTERN', 'gold');
   if (res.drew.length) {
     audio.play('deal');
     ui.toast(`DRAW — ${res.drew[0].name} joins your hand.`);
   }
+}
+
+/** "+2 COUNTER!" bursts in the lane of `pier`, standing in for its canvas label meanwhile. */
+function counterImpact(pier) {
+  const you = ui.slotRect(pier, 'you');
+  const foe = ui.slotRect(pier, 'foe');
+  view.impactPier = pier;
+  clashImpact(stage, { x: you.x + you.w / 2, y: (foe.y + foe.h + you.y) / 2 }, '+2 COUNTER!', {
+    renderer, color: SUITS[game.duel.piers[pier].player.suit].glow, shakeEl: root.querySelector(`[data-slot="foe-${pier}"]`),
+  });
 }
 
 function recallFrom(pier) {
@@ -219,7 +250,7 @@ async function resolveClash() {
     view.flipping.add(sealed);
     audio.play('flip');
     render();
-    await wait(700);
+    await flipReveal(root.querySelector(`[data-slot="foe-${sealed}"] .flipper`));
     view.flipping.delete(sealed);
   }
 
@@ -235,8 +266,10 @@ async function resolveClash() {
       const from = center(ui.slotRect(i, o.winner === 'player' ? 'you' : 'foe'));
       const to = ui.slotRect(i, o.to === 'player' ? 'you' : 'foe');
       const winCard = o.winner === 'player' ? o.you.card : o.foe.card;
-      renderer.bolt(from.x, from.y, to.x + to.w / 2, to.y + to.h / 2, SUITS[winCard.suit].glow);
-      ui.floatText(to.x + to.w / 2, to.y + to.h / 2, o.damage ? `−${o.damage}` : 'WARDED', o.to === 'foe' ? 'good big' : 'bad big');
+      clashImpact(stage, center(to), o.damage ? `−${o.damage}` : 'WARDED', {
+        renderer, from, color: SUITS[winCard.suit].glow, cls: o.to === 'foe' ? 'good big' : 'bad big',
+        shakeEl: root.querySelector(`[data-pier="${i}"]`),
+      });
       audio.play(o.damage ? 'hit' : 'snap');
       if ((o.winner === 'player' ? o.you : o.foe).parts.some((p) => p.tag === 'counter')) audio.play('chime');
     } else {
@@ -297,7 +330,6 @@ function finishDuel() {
   if (won) game.defeated.add(s.rival.id);
   view.resolving = false;
   setScreen('result');
-  renderer.setMode(won ? 'victory' : 'defeat');
   render();
   ui.showResult(won ? 'victory' : 'defeat', {
     rival: s.rival,
@@ -314,6 +346,9 @@ function finishDuel() {
     progress: game.defeated.size,
     defeated: game.defeated,
   });
+  const panel = root.querySelector('.result-panel');
+  if (won) victoryFlourish(panel, renderer);
+  else defeatDouse(panel, renderer);
   audio.play(won ? 'victory' : 'defeat');
 }
 
@@ -426,7 +461,7 @@ function shotTable() {
   s.player.score = 1450;
   s.foe.score = 1020;
   s.player.hand = ['ga06', 'ti06', 'em05', 'ga02'].map(makeInstance);
-  s.foe.hand = ['em07', 'gi02', 'em10'].map(makeInstance);
+  s.foe.hand = ['em07', 'em10'].map(makeInstance);
   s.piers[0] = { player: makeInstance('ti01'), foe: makeInstance('em01'), sealed: false };
   s.piers[1] = { player: makeInstance('gi06'), foe: makeInstance('em06'), sealed: false };
   s.piers[2] = { player: null, foe: makeInstance('em03'), sealed: true };
@@ -436,10 +471,12 @@ function shotTable() {
   view = freshView();
   view.selected = 1;
   view.hoverPier = 2;
-  view.speech = 'Tide on my Ember AND gold beside it? ...Clever. Annoyingly clever.';
+  view.speech = 'Tide on my Ember, gold beside it? Annoyingly clever.';
   view.mood = 'startled';
   setScreen('duel');
   renderer.setMode('table');
+  render();
+  counterImpact(0);
   render();
   renderer.prewarm(2);
 }
@@ -457,7 +494,6 @@ function shotVictory() {
   view.mood = 'defeated';
   view.speech = rivalLine(s.rival, 'victory');
   setScreen('result');
-  renderer.setMode('victory');
   render();
   ui.showResult('victory', {
     rival: s.rival,
@@ -472,6 +508,7 @@ function shotVictory() {
     progress: 1,
     defeated: game.defeated,
   });
+  victoryFlourish(root.querySelector('.result-panel'), renderer);
   renderer.prewarm(2.4);
 }
 
@@ -489,7 +526,6 @@ function shotDefeat() {
   view.mood = 'smug';
   view.speech = rivalLine(s.rival, 'defeat');
   setScreen('result');
-  renderer.setMode('defeat');
   render();
   ui.showResult('defeat', {
     rival: s.rival,
@@ -505,14 +541,18 @@ function shotDefeat() {
       { pier: 'Central Crane', you: 8, foe: 3, result: '+3', cls: 'won' },
       { pier: 'East Lighthouse', you: 4, foe: 10, result: '−5', cls: 'lost' },
     ],
-    foeCards: ['ti08', 'gi05', 'em09'].map(makeInstance),
+    foeCards: ['ti06', 'gi05', 'em09'].map(makeInstance),
     progress: 3,
     defeated: game.defeated,
   });
+  defeatDouse(root.querySelector('.result-panel'), renderer);
   renderer.prewarm(1.2);
 }
 
-if (shot) root.classList.add('shot');
+if (shot) {
+  root.classList.add('shot');
+  setStill(true);
+}
 if (shot === 'table') shotTable();
 else if (shot === 'victory') shotVictory();
 else if (shot === 'defeat') shotDefeat();

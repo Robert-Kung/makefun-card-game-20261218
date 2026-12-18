@@ -2,10 +2,10 @@
 // counter wheel, clash forecast, player bar and fanned hand), the clash sequence, victory,
 // defeat and the rules modal. It reads state and the controller's `view`; it never mutates either.
 
-import { SUITS, KEYWORDS, keywordLabel } from './cards.js';
+import { SUITS, KEYWORDS, CARD_BY_ID, keywordLabel } from './cards.js';
 import { PIERS, RULES, forecast, previewDeploy, activeSurges, rivalLanterns } from './engine.js';
 import { RIVALS, intentBadge } from './rivals.js';
-import { suitEmblem, keywordGlyph, cardBack, waxSeal, heartIcon, lanternIcon, titleLantern, counterWheel, portrait } from './art.js';
+import { suitEmblem, keywordGlyph, cardBack, waxSeal, lanternIcon, titleLantern, counterWheel, portrait, cardIllustration, plate } from './art.js';
 
 const fmt = (n) => n.toLocaleString('en-US');
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(4 - n);
@@ -16,48 +16,36 @@ function suitVars(suitId) {
   return `--suit:${s.color};--suit-deep:${s.deep};--suit-glow:${s.glow}`;
 }
 
-/** A face-up card. `size` is one of hand | pier | mini. */
-export function cardHTML(card, { size = 'pier', cls = '', attrs = '', age = 0 } = {}) {
+/** A face-up card: painted illustration, power, lantern cost, suit band (colour + emblem), name, keyword. */
+export function cardHTML(card, { size = 'pier', cls = '' } = {}) {
   const s = SUITS[card.suit];
-  return `<div class="card sz-${size} suit-${card.suit} ${cls}" style="${suitVars(card.suit)};--age:${age}ms" ${attrs}>
-  <div class="c-power">${card.power}</div>
-  <div class="c-mark">${suitEmblem(card.suit, { cls: 'mark' })}</div>
-  <div class="c-cost" title="Lantern cost"><span>${card.cost}</span></div>
-  <div class="c-band">${s.name.toUpperCase()}</div>
-  <div class="c-art">${suitEmblem(card.suit)}<span class="c-glyph">${keywordGlyph(card.kw)}</span></div>
+  return `<div class="card sz-${size} suit-${card.suit} ${card.cost > 1 ? 'ornate' : ''} ${cls}" style="${suitVars(card.suit)}">
+  <div class="c-art">${cardIllustration(card)}<div class="c-power">${card.power}</div><div class="c-cost" title="Lantern cost"><span>${card.cost}</span></div></div>
+  <div class="c-band">${suitEmblem(card.suit, { mono: card.suit === 'gilt' ? '#4A2B00' : '#FFF8E7', cls: 'mark' })}${s.name.toUpperCase()}</div>
   <div class="c-name ${card.name.length > 13 ? 'long' : ''}">${esc(card.name)}</div>
-  <div class="c-kw">${keywordLabel(card)}</div>
+  <div class="c-kw">${keywordGlyph(card.kw)}${keywordLabel(card)}</div>
 </div>`;
 }
 
 function backHTML({ size = 'pier', sealed = null, cls = '', style = '' } = {}) {
   const seal = sealed
-    ? `<div class="seal">${waxSeal(sealed)}</div><div class="seal-tag" style="${suitVars(sealed)}">SEALED · ${SUITS[sealed].name.toUpperCase()}</div>`
+    ? `<i class="shimmer"></i><div class="seal">${waxSeal(sealed)}</div><div class="seal-tag" style="${suitVars(sealed)}">SEALED · ${SUITS[sealed].name.toUpperCase()}</div>`
     : '';
   return `<div class="card card-back sz-${size} ${sealed ? 'sealed' : ''} ${cls}" style="${style}">${cardBack()}${seal}</div>`;
 }
 
 function medallion(hp, label, cls) {
-  return `<div class="medallion ${cls}">${heartIcon()}<div class="hp-num">${hp}</div><div class="hp-max">/${RULES.maxHp}</div><div class="hp-label">${label}</div></div>`;
+  return `<div class="medallion ${cls}"><div class="hp-num">${hp}</div><div class="hp-max">/${RULES.maxHp}</div><div class="hp-label">${label}</div></div>`;
 }
 
 export function createUI(root, { getScale }) {
   const $ = (id) => root.querySelector(`#${id}`);
-  const born = new Map();
   const cache = {};
 
   function put(id, html) {
     if (cache[id] === html) return;
     cache[id] = html;
     $(id).innerHTML = html;
-  }
-
-  /** Entry-animation class for an element first drawn < 900 ms ago; `age` keeps re-renders seamless. */
-  function fresh(uid, cls) {
-    const now = performance.now();
-    if (!born.has(uid)) born.set(uid, now);
-    const age = Math.round(now - born.get(uid));
-    return age < 900 ? { cls, age } : { cls: '', age: 0 };
   }
 
   function stagePoint(el) {
@@ -120,20 +108,17 @@ export function createUI(root, { getScale }) {
       const resolved = view.clash && i <= step;
       let foeHTML;
       if (!slot.foe) foeHTML = '<div class="slot-empty foe-empty">UNGUARDED</div>';
-      else if (sealedNow) {
-        const f = fresh(`${slot.foe.uid}-b`, 'deal-in');
-        foeHTML = backHTML({ sealed: slot.foe.suit, cls: f.cls, style: `--age:${f.age}ms` });
-      }
+      else if (sealedNow) foeHTML = backHTML({ sealed: slot.foe.suit, cls: 'peel' });
       else if (revealed && view.flipping.has(i)) {
-        foeHTML = `<div class="flipper flip-now"><div class="face face-back">${backHTML({ sealed: slot.foe.suit })}</div><div class="face face-front">${cardHTML(slot.foe)}</div></div>`;
-      } else foeHTML = cardHTML(slot.foe, fresh(slot.foe.uid, 'deal-in'));
-      const intent = slot.foe && !sealedNow ? `<div class="intent">${intentBadge(slot.foe)}</div>` : slot.foe ? '<div class="intent intent-sealed">POWER ?</div>' : '';
+        foeHTML = `<div class="flipper"><div class="face face-back">${backHTML({ sealed: slot.foe.suit })}</div><div class="face face-front">${cardHTML(slot.foe)}</div></div>`;
+      } else foeHTML = cardHTML(slot.foe);
+      const intent = slot.foe ? `<div class="intent ${sealedNow ? 'sealed' : ''}">${sealedNow ? 'POWER ?' : intentBadge(slot.foe)}</div>` : '';
 
       let youHTML;
       let ghost = '';
       if (slot.player) {
-        const lock = slot.player.kw === 'DRAW' ? '' : '<span class="recall">↩ recall</span>';
-        youHTML = `<div class="placed" data-action="recall" data-arg="${i}">${cardHTML(slot.player, fresh(slot.player.uid, 'snap-in'))}${view.resolving ? '' : lock}</div>`;
+        const lock = slot.player.kw === 'DRAW' ? '' : ' title="Click to recall"';
+        youHTML = `<div class="placed" data-action="recall" data-arg="${i}"${view.resolving ? '' : lock}>${cardHTML(slot.player)}</div>`;
       } else if (view.selected !== null && !view.resolving) {
         const pv = previewDeploy(s, view.selected, i);
         if (pv) {
@@ -156,14 +141,15 @@ export function createUI(root, { getScale }) {
       let pierCls = '';
       if (resolved) {
         pierCls = out.winner === 'player' ? 'won' : out.winner === 'foe' ? 'lost' : 'tie';
-        verdict = out.winner ? `<span class="verdict ${pierCls}">${out.winner === 'player' ? 'WON' : 'LOST'} · ${out.damage} DMG</span>` : '<span class="verdict tie">STANDOFF</span>';
+        verdict = out.winner ? `<span class="verdict ${out.winner === 'player' ? 'good' : 'bad'}">${out.winner === 'player' ? 'WON' : 'LOST'} · ${out.damage} DMG</span>` : '<span class="verdict tie">STANDOFF</span>';
       }
       const foeTotal = slot.foe ? (sealedNow ? '?' : ft) : '0';
       const youTotal = slot.player ? yt : '—';
       return `<div class="pier ${ghost} ${pierCls} ${view.hoverPier === i ? 'hover' : ''}" data-pier="${i}" data-action="pier" data-arg="${i}">
   <div class="pier-head">${lanternIcon('pier-lantern')}<span>${pier.name.toUpperCase()}</span><kbd>${pier.key}</kbd></div>
-  <div class="slot slot-foe" data-slot="foe-${i}">${foeHTML}${intent}</div>
-  <div class="clash-strip"><span class="tot tot-foe">${foeTotal}</span><span class="vs">VS</span><span class="tot tot-you">${youTotal}</span></div>
+  <div class="slot slot-foe" data-slot="foe-${i}">${foeHTML}</div>
+  <div class="rope"></div>
+  <div class="rail"><div class="tot tot-foe"><em>RIVAL</em>${foeTotal}</div>${intent}<div class="tot tot-you"><em>YOU</em>${youTotal}</div></div>
   <div class="verdict-row">${verdict}</div>
   <div class="slot slot-you" data-slot="you-${i}">${youHTML}</div>
 </div>`;
@@ -174,15 +160,21 @@ export function createUI(root, { getScale }) {
   function renderWheel(s) {
     put(
       'wheelPanel',
-      `<div class="wheel">${counterWheel()}</div>
-<div class="wheel-cap"><b>COUNTER WHEEL</b><span>${suitWord('ember')} › ${suitWord('gale')} › ${suitWord('tide')} › ${suitWord('ember')}</span><span>Winner gains <b>+2</b> · ${suitWord('gilt')} = <b>+2</b> adjacent</span></div>
-<div class="turn-box"><div class="turn-label">TURN</div><div class="turn-num">${s.turn}</div><div class="deck-info">Deck ${s.player.deck.length} · Discard ${s.player.discard.length}</div></div>`,
+      `${counterWheel()}${deckZone(s.player, s.turn)}`,
     );
   }
 
-  function suitWord(id) {
-    return `<i class="sw" style="color:${SUITS[id].color}">${SUITS[id].name}</i>`;
+  /** The tactile draw pile, brass turn medallion and discard pile (its top card's suit face up). */
+  function deckZone(p, turn) {
+    const layers = (n) => Array.from({ length: Math.min(4, Math.ceil(n / 6)) }, (_, k) => `<i style="translate:${-2 * k}px ${-3 * k}px"></i>`).join('');
+    const top = p.discard[p.discard.length - 1];
+    return `<div class="deck-zone">
+  <div class="stack" id="deckStack">${layers(p.deck.length)}${p.deck.length ? cardBack() : ''}<b>${p.deck.length}</b><span>DECK</span></div>
+  <div class="turn-medal"><span>TURN</span><b>${turn}</b></div>
+  <div class="stack discard">${layers(p.discard.length)}${top ? `<div class="disc-top" style="${suitVars(top.suit)}">${suitEmblem(top.suit)}</div>` : ''}<b>${p.discard.length}</b><span>DISCARD</span></div>
+</div>`;
   }
+
 
   function renderForecast(s, view) {
     const fc = view.clash ? view.clash.piers : forecast(s);
@@ -247,12 +239,8 @@ ${filled ? blitz : '<div class="blitz-hint">Read the seal · counter its suit</d
       'playerStats',
       `${medallion(hp, 'YOUR HP', 'player')}
 <div class="pstats"><div class="score-label">MATCH SCORE</div><div class="score-num big">${fmt(p.score)}</div>
-<div class="lanterns"><div class="pips">${pips}</div><div class="lantern-text"><b>${p.lanterns}</b> LANTERNS${p.maxLanterns > RULES.baseLanterns ? ' · +1 BANKED' : ''}</div></div></div>`,
+<div class="lanterns"><div class="pips">${pips}</div><div class="lantern-text"><b>${p.lanterns}</b> LANTERNS${p.maxLanterns > RULES.baseLanterns ? ' · <i>+1 BANKED</i>' : ''}</div></div></div>`,
     );
-    const handCard = (card) => {
-      const f = fresh(card.uid, 'deal-in');
-      return cardHTML(card, { size: 'hand', cls: `hand-card ${f.cls}`, age: f.age });
-    };
     const n = p.hand.length;
     const spacing = n > 1 ? Math.min(120, 560 / (n - 1)) : 0;
     const cards = p.hand
@@ -260,9 +248,9 @@ ${filled ? blitz : '<div class="blitz-hint">Read the seal · counter its suit</d
         const k = i - (n - 1) / 2;
         const sel = view.selected === i;
         const poor = card.cost > p.lanterns;
-        const style = `--x:${k * spacing}px;--y:${k * k * 5}px;--rot:${k * 4}deg;--d:${i * 70}ms`;
+        const style = `--x:${k * spacing}px;--y:${k * k * 3}px;--rot:${k * 3.5}deg`;
         return `<div class="hand-slot ${sel ? 'selected' : ''} ${poor ? 'poor' : ''} ${view.dragging === i ? 'dragging' : ''}" style="${style}" data-hand-index="${i}" data-action="select" data-arg="${i}">
-<kbd class="hand-key">${i + 1}</kbd>${handCard(card)}${poor ? `<div class="poor-tag">NEED ${card.cost}</div>` : ''}</div>`;
+<kbd class="hand-key">${i + 1}</kbd>${cardHTML(card, { size: 'hand' })}${poor ? `<div class="poor-tag">NEED ${card.cost}</div>` : ''}</div>`;
       })
       .join('');
     put('hand', cards);
@@ -272,7 +260,7 @@ ${filled ? blitz : '<div class="blitz-hint">Read the seal · counter its suit</d
       `<button class="btn btn-resolve" data-action="resolve" ${busy ? 'disabled' : ''}><span>RESOLVE CLASH</span><kbd>SPACE</kbd></button>
 <button class="btn btn-redraw" data-action="redraw" ${busy || p.redrawUsed ? 'disabled' : ''}><span>TACTICAL REDRAW</span><kbd>R</kbd><em>${p.redrawUsed ? 'used' : '1 left'}</em></button>
 <div class="mini-row"><button class="btn btn-mini" data-action="rules">RULES <kbd>H</kbd></button><button class="btn btn-mini" data-action="mute">${view.muted ? 'SFX OFF' : 'SFX ON'} <kbd>M</kbd></button></div>
-<div class="key-hint">1–5 select · Q/W/E deploy · drag to a pier</div>`,
+<div class="key-hint">1–5 select · Q/W/E deploy · or drag</div>`,
     );
   }
 
@@ -342,12 +330,13 @@ ${filled ? blitz : '<div class="blitz-hint">Read the seal · counter its suit</d
   ${defeated.has(r.id) ? '<div class="rc-beaten">DEFEATED ✓</div>' : ''}
 </button>`,
       ).join('');
+      const hero = (id, x, y, rot) => `<div class="sc-card" style="left:${x}px;top:${y}px;--rot:${rot}deg">${id ? cardHTML(CARD_BY_ID[id], { size: 'mini' }) : backHTML({ size: 'mini', sealed: 'ember', cls: 'peel' })}</div>`;
       put(
         'titleScreen',
-        `<div class="title-wrap">
-  <div class="logo">${titleLantern()}<div class="logo-text"><h1>LANTERN TIDE</h1><div class="subtitle">A Harbor Card Duel of Lanterns, Seals &amp; Tides</div></div>${titleLantern()}</div>
-  <div class="scale-strip"><span><b>4</b> Rivals</span><i>◆</i><span><b>40</b> Unique Cards</span><i>◆</i><span><b>4</b> Suits</span><i>◆</i><span><b>3</b>-Pier Gauntlet</span></div>
-  <div class="suit-strip">${Object.values(SUITS).map((x) => `<span class="ss" style="${suitVars(x.id)}">${suitEmblem(x.id, { cls: 'ss-icon' })}<b>${x.name}</b><em>${x.shape}</em></span>`).join('')}</div>
+        `<div class="showcase">${hero('em10', 38, 40, -12)}${hero(null, 140, 74, 8)}${hero('ti06', 1050, 74, -8)}${hero('ga06', 1152, 40, 12)}</div>
+<div class="title-wrap">
+  <h1>${plate('logo', 'Lantern Tide — A Harbor Card Duel of Lanterns, Seals & Tides')}</h1>
+  ${plate('strips', '4 Rivals · 40 Unique Cards · 4 Suits: Ember Flame, Tide Wave Crest, Gale Twin Feather, Gilt Sun Coin · 3-Pier Gauntlet')}
   <div class="rival-select">${cards}</div>
   <div class="title-buttons"><button class="btn btn-primary" id="startGameBtn" data-action="start-game">ENTER HARBOR GAUNTLET</button><button class="btn btn-secondary" data-action="rules">HOW TO PLAY</button></div>
   <div class="title-foot">Click a rival to choose your opponent · Keyboard: 1–5 · Q/W/E · Space · R · H · M</div>
@@ -377,8 +366,8 @@ ${filled ? blitz : '<div class="blitz-hint">Read the seal · counter its suit</d
         : '<button class="btn btn-primary" data-action="rematch">REMATCH</button><button class="btn btn-secondary" data-action="choose-rival">CHOOSE RIVAL</button>';
       put(
         'resultScreen',
-        `<div class="result-panel ${kind}">
-  <div class="res-banner"><div class="rb-row">${titleLantern()}<span>${victory ? 'VICTORY' : 'DEFEAT'}</span>${titleLantern()}</div><small>${victory ? `${esc(r.name)} strikes the colours` : `${esc(r.name)} holds the harbour`}</small></div>
+        `${victory ? '<div class="sunburst"></div>' : ''}<div class="result-panel ${kind}">
+  <div class="res-banner"><div class="rb-row">${titleLantern(!victory)}${plate(`crest-${kind}`, victory ? 'Victory' : 'Defeat')}${titleLantern(!victory)}</div><small>${victory ? `${esc(r.name)} strikes the colours` : `${esc(r.name)} holds the harbour`}</small></div>
   <div class="res-body">
     <div class="res-left">
       <div class="res-portrait portrait-frame mood-${d.mood}" style="--accent:${r.accent}">${portrait(r.id, d.mood)}</div>

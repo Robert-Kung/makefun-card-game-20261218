@@ -18,7 +18,7 @@ export const RIVALS = [
     bluff: 'weakest',
     tell: 'Seals her WEAKEST cargo as bait',
     accent: '#C8622A',
-    deck: ['em01', 'em02', 'em03', 'em04', 'em05', 'em06', 'em07', 'em08', 'ti02', 'ga03', 'gi01', 'gi02', 'gi04', 'gi05', 'gi07', 'gi10', 'ti04', 'ga04', 'ga06', 'ti01'],
+    deck: ['em01', 'em02', 'em03', 'em03', 'em04', 'em05', 'em06', 'em07', 'em08', 'ti02', 'ga03', 'gi01', 'gi02', 'gi04', 'gi07', 'gi10', 'ti04', 'ga04', 'ga06', 'ti01'], // two Spark Skiffs, no Sunwheel: the gentle first rival
     weights: { pierce: 1.2, ward: 0, catalyst: 0.5, center: 0 },
     quips: {
       intro: ['Welcome aboard, landlubber. Mind the crates — some of them bite.'],
@@ -205,10 +205,10 @@ export function planTurn(s) {
     .filter(Boolean);
 }
 
-/** A short intent badge for a face-up telegraphed card, e.g. "STRIKE 6" or "WARD +3". */
+/** A short intent tag for a face-up telegraphed card, shown under its power medallion, e.g. "PIERCE +2". */
 export function intentBadge(card) {
   if (card.kw === 'WARD') return `WARD +${card.ward}`;
-  if (card.kw === 'PIERCE') return `PIERCE ${card.power}`;
-  if (card.suit === 'gilt') return 'CATALYST +2';
-  return `STRIKE ${card.power}`;
+  if (card.kw === 'PIERCE') return 'PIERCE +2';
+  if (card.suit === 'gilt') return 'CATALYST';
+  return 'STRIKE';
 }

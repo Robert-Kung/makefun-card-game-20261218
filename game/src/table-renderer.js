@@ -1,17 +1,19 @@
 // table-renderer.js — the living Canvas backdrop beneath the cards and the FX layer above them.
-// Backdrop: mahogany rim, teal-slate linen mat, brass inlay, harbour water with shimmer,
-// hanging lanterns with warm flickering pools and drifting lantern motes.
-// FX (pointer-events: none): synergy arcs, clash bolts, spark bursts, victory fireworks, storm rain.
+// Backdrop: mahogany rim, teal-slate linen mat, brass inlay, midnight harbour water (compass lines,
+// shimmer, lantern reflections) under the translucent piers, hanging lanterns and drifting motes.
+// FX (pointer-events: none): synergy arcs, the card flight trail, clash bolts, spark bursts,
+// victory fireworks and rising sky lanterns, the defeat storm (silver rain, doused smoking lanterns).
 
 import { createRng } from './cards.js';
 
 const W = 1280;
 const H = 800;
-const WATER = { x: 282, y: 158, w: 716, h: 392 };
+const WATER = { x: 272, y: 142, w: 736, h: 430 };
 const LANTERNS = [
-  { x: 276, y: 150 },
-  { x: 1004, y: 150 },
+  { x: 270, y: 136 },
+  { x: 1010, y: 136 },
 ];
+const PIER_X = [400, 640, 880];
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -32,12 +34,12 @@ function paintStatic(rng) {
   // Mahogany woodgrain
   ctx.fillStyle = '#4A1F10';
   ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < 150; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     const y = rng() * H;
     const amp = 2 + rng() * 6;
     const freq = 0.004 + rng() * 0.01;
     const phase = rng() * 6.28;
-    ctx.strokeStyle = rng() > 0.5 ? `rgba(20,6,2,${0.12 + rng() * 0.2})` : `rgba(150,70,35,${0.06 + rng() * 0.1})`;
+    ctx.strokeStyle = rng() > 0.5 ? `rgba(20,6,2,${0.1 + rng() * 0.14})` : `rgba(150,70,35,${0.05 + rng() * 0.08})`;
     ctx.lineWidth = 0.6 + rng() * 2.2;
     ctx.beginPath();
     for (let x = 0; x <= W; x += 16) ctx.lineTo(x, y + Math.sin(x * freq + phase) * amp);
@@ -57,7 +59,7 @@ function paintStatic(rng) {
   ctx.fillStyle = mat;
   ctx.fillRect(0, 0, W, H);
   // soft linen mottling (low-frequency, so screenshots stay crisp and light)
-  for (let i = 0; i < 90; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     const x = rng() * W;
     const y = rng() * H;
     const r = 40 + rng() * 120;
@@ -71,25 +73,33 @@ function paintStatic(rng) {
   // Harbour water under the piers
   roundRect(ctx, WATER.x, WATER.y, WATER.w, WATER.h, 22);
   const water = ctx.createLinearGradient(0, WATER.y, 0, WATER.y + WATER.h);
-  water.addColorStop(0, '#0B2E3C');
-  water.addColorStop(0.5, '#0E3B4A');
-  water.addColorStop(1, '#0A2632');
+  water.addColorStop(0, '#08303F');
+  water.addColorStop(0.5, '#0D4352');
+  water.addColorStop(1, '#072431');
   ctx.fillStyle = water;
   ctx.fill();
+  // faint nautical compass: rhumb lines and rings centred on the harbour
+  const cx = WATER.x + WATER.w / 2;
+  const cy = WATER.y + WATER.h / 2;
+  ctx.strokeStyle = 'rgba(160,220,225,0.085)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let k = 0; k < 16; k += 1) {
+    const a = (k * Math.PI) / 8;
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a) * 520, cy + Math.sin(a) * 520);
+  }
+  for (const r of [90, 170, 260]) {
+    ctx.moveTo(cx + r, cy);
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  }
+  ctx.stroke();
   ctx.restore();
 
-  // Brass inlay borders
-  ctx.strokeStyle = '#C9993E';
+  // Brass inlay border
+  ctx.strokeStyle = 'rgba(201,153,62,0.6)';
   ctx.lineWidth = 3;
   roundRect(ctx, mx + 6, my + 6, W - 2 * mx - 12, H - 2 * my - 12, 22);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(201,153,62,0.45)';
-  ctx.lineWidth = 1;
-  roundRect(ctx, mx + 12, my + 12, W - 2 * mx - 24, H - 2 * my - 24, 18);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(217,164,65,0.6)';
-  ctx.lineWidth = 2;
-  roundRect(ctx, WATER.x - 4, WATER.y - 4, WATER.w + 8, WATER.h + 8, 24);
   ctx.stroke();
 
   // Vignette
@@ -101,7 +111,8 @@ function paintStatic(rng) {
   return c;
 }
 
-function drawHangingLantern(ctx, x, y, flicker) {
+/** A brass lantern on its chain; `doused` leaves it cold glass with a curl of smoke. */
+function drawHangingLantern(ctx, x, y, flicker, doused = false, t = 0) {
   ctx.strokeStyle = '#8A6A2A';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -110,15 +121,45 @@ function drawHangingLantern(ctx, x, y, flicker) {
   ctx.stroke();
   ctx.fillStyle = '#C9993E';
   ctx.fillRect(x - 10, y + 4, 20, 6);
-  ctx.fillStyle = `rgba(255,${170 + flicker * 40},70,1)`;
+  ctx.fillStyle = doused ? '#2C3448' : `rgba(255,${170 + flicker * 40},70,1)`;
   roundRect(ctx, x - 9, y + 10, 18, 26, 6);
   ctx.fill();
-  ctx.fillStyle = '#FFF2C6';
-  ctx.beginPath();
-  ctx.ellipse(x, y + 24, 3.5, 6 + flicker * 2, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (doused) {
+    ctx.strokeStyle = 'rgba(200,210,235,0.45)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let k = 0; k <= 10; k += 1) ctx.lineTo(x + Math.sin(k * 0.8 + t * 1.5) * (2 + k), y + 4 - k * 7);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#FFF2C6';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 24, 3.5, 6 + flicker * 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.fillStyle = '#C9993E';
   ctx.fillRect(x - 11, y + 36, 22, 5);
+}
+
+/** A paper sky lantern (victory): warm glowing body, brass rim, soft halo. */
+function drawSkyLantern(ctx, x, y, s, flicker) {
+  const halo = ctx.createRadialGradient(x, y, 0, x, y, 34 * s);
+  halo.addColorStop(0, `rgba(255,200,90,${0.45 + flicker * 0.15})`);
+  halo.addColorStop(1, 'rgba(255,170,60,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(x - 34 * s, y - 34 * s, 68 * s, 68 * s);
+  ctx.fillStyle = '#FFB648';
+  ctx.beginPath();
+  ctx.moveTo(x - 9 * s, y - 13 * s);
+  ctx.lineTo(x + 9 * s, y - 13 * s);
+  ctx.lineTo(x + 12 * s, y + 9 * s);
+  ctx.lineTo(x - 12 * s, y + 9 * s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#FFF0B8';
+  ctx.fillRect(x - 3 * s, y - 6 * s, 6 * s, 12 * s);
+  ctx.fillStyle = '#B5781E';
+  ctx.fillRect(x - 12 * s, y + 9 * s, 24 * s, 3 * s);
 }
 
 export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
@@ -134,20 +175,26 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
   const rockets = [];
   const rain = [];
   const confetti = [];
+  const skyLanterns = [];
+  let trail = null;
   let t = 0;
   let last = 0;
   let running = false;
   let fireworksOn = false;
   let rocketTimer = 0;
 
-  for (let i = 0; i < 46; i += 1) {
+  for (let i = 0; i < 30; i += 1) {
     motes.push({ x: rng() * W, y: rng() * H, r: 0.8 + rng() * 2.2, vy: 6 + rng() * 14, ph: rng() * 6.28 });
   }
   const golds = ['#FFD36B', '#F6B13A', '#FFF1C2', '#E0902A'];
   for (let i = 0; i < 70; i += 1) {
     confetti.push({ x: rng() * W, y: rng() * H, vy: 50 + rng() * 70, spin: rng() * 6, w: 6 + rng() * 6, h: 3 + rng() * 4, c: golds[i % 4], ph: rng() * 6.28 });
   }
-  for (let i = 0; i < 140; i += 1) rain.push({ x: rng() * W, y: rng() * H, v: 500 + rng() * 300, l: 10 + rng() * 16 });
+  for (let i = 0; i < 200; i += 1) rain.push({ x: rng() * (W + 300), y: rng() * H, v: 560 + rng() * 300, l: 16 + rng() * 22 });
+  for (let i = 0; i < 16; i += 1) {
+    const side = i % 2 ? 30 + rng() * 210 : 1040 + rng() * 210;
+    skyLanterns.push({ x: i % 5 === 4 ? 300 + rng() * 680 : side, y: rng() * H, v: 18 + rng() * 26, s: 0.7 + rng() * 0.6, ph: rng() * 6.28 });
+  }
 
   function burst(x, y, color = '#FFC75A', count = 26, power = 220) {
     for (let i = 0; i < count; i += 1) {
@@ -228,11 +275,17 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     if (mode === 'defeat') {
       for (const d of rain) {
         d.y += d.v * dt;
-        d.x -= d.v * 0.25 * dt;
+        d.x -= d.v * 0.4 * dt;
         if (d.y > H) {
-          d.y = -20;
-          d.x = rng() * (W + 200);
+          d.y = -30;
+          d.x = rng() * (W + 300);
         }
+      }
+    }
+    if (mode === 'victory') {
+      for (const l of skyLanterns) {
+        l.y -= l.v * dt;
+        if (l.y < -40) l.y = H + 40;
       }
     }
   }
@@ -244,8 +297,8 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     roundRect(bg, WATER.x, WATER.y, WATER.w, WATER.h, 22);
     bg.clip();
     bg.lineWidth = 1.5;
-    for (let row = 0; row < 15; row += 1) {
-      const y = WATER.y + 14 + row * 26;
+    for (let row = 0; row < 8; row += 1) {
+      const y = WATER.y + 26 + row * 52;
       bg.strokeStyle = `rgba(140,220,230,${0.05 + 0.05 * Math.sin(t * 1.3 + row)})`;
       bg.beginPath();
       for (let x = WATER.x; x <= WATER.x + WATER.w; x += 12) {
@@ -273,15 +326,75 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
       bg.arc(m.x, m.y, m.r, 0, Math.PI * 2);
       bg.fill();
     }
+    // pier-lantern reflections: warm wavering streaks on the water below each pier head
+    if (mode === 'table') {
+      for (const [i, x] of PIER_X.entries()) {
+        for (let k = 0; k < 12; k += 1) {
+          const y = WATER.y + 40 + k * 32;
+          const w = 22 + 10 * Math.sin(t * 1.7 + k + i);
+          bg.fillStyle = `rgba(255,190,90,${(0.16 - k * 0.011).toFixed(3)})`;
+          bg.fillRect(x - w / 2 + Math.sin(t * 2.3 + k * 0.9 + i) * 6, y, w, 2);
+        }
+      }
+    }
     bg.globalCompositeOperation = 'source-over';
-    if (mode !== 'title') LANTERNS.forEach((l, i) => drawHangingLantern(bg, l.x, l.y, Math.sin(t * 9 + i * 3) * 0.5 + 0.5));
+    if (mode !== 'title') LANTERNS.forEach((l, i) => drawHangingLantern(bg, l.x, l.y, Math.sin(t * 9 + i * 3) * 0.5 + 0.5, mode === 'defeat', t));
     if (mode === 'defeat') {
-      bg.fillStyle = 'rgba(14,22,48,0.42)';
+      bg.fillStyle = 'rgba(10,18,46,0.5)';
+      bg.fillRect(0, 0, W, H);
+      const storm = bg.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 820);
+      storm.addColorStop(0, 'rgba(6,10,30,0)');
+      storm.addColorStop(1, 'rgba(4,8,26,0.75)');
+      bg.fillStyle = storm;
       bg.fillRect(0, 0, W, H);
     }
   }
 
-  function drawLink(l) {
+  /** Golden flight path from the selected card to a pier, sparks riding it. */
+  function drawTrail(tr) {
+    // a low skim off the hand that hooks up into the pier, clear of the medallion rails
+    const cx = tr.x2 - 10;
+    const cy = tr.y1 + 10;
+    const at = (k) => [(1 - k) ** 2 * tr.x1 + 2 * (1 - k) * k * cx + k * k * tr.x2, (1 - k) ** 2 * tr.y1 + 2 * (1 - k) * k * cy + k * k * tr.y2];
+    fx.save();
+    fx.lineCap = 'round';
+    fx.shadowColor = '#FFC84A';
+    fx.shadowBlur = 18;
+    fx.strokeStyle = 'rgba(255,200,90,0.35)';
+    fx.lineWidth = 12;
+    fx.beginPath();
+    fx.moveTo(tr.x1, tr.y1);
+    fx.quadraticCurveTo(cx, cy, tr.x2, tr.y2);
+    fx.stroke();
+    fx.strokeStyle = '#FFE7A0';
+    fx.lineWidth = 3.5;
+    fx.setLineDash([16, 9]);
+    fx.lineDashOffset = -t * 70;
+    fx.stroke();
+    fx.setLineDash([]);
+    fx.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 14; k += 1) {
+      const u = (k / 14 + t * 0.35) % 1;
+      const [x, y] = at(u);
+      fx.fillStyle = k % 3 ? '#FFD36B' : '#FFF6D0';
+      fx.beginPath();
+      fx.arc(x + Math.sin(k * 7.3) * 6, y + Math.cos(k * 5.1) * 6, 1.6 + (k % 3), 0, Math.PI * 2);
+      fx.fill();
+    }
+    const [ex, ey] = at(0.97);
+    const ring = fx.createRadialGradient(tr.x2, tr.y2, 0, tr.x2, tr.y2, 24);
+    ring.addColorStop(0, 'rgba(255,240,190,0.85)');
+    ring.addColorStop(1, 'rgba(255,190,80,0)');
+    fx.fillStyle = ring;
+    fx.fillRect(tr.x2 - 24, tr.y2 - 24, 48, 48);
+    fx.fillStyle = '#FFF4D0';
+    fx.beginPath();
+    fx.arc(ex, ey, 5, 0, Math.PI * 2);
+    fx.fill();
+    fx.restore();
+  }
+
+  function drawLink(l, placed) {
     const midX = (l.x1 + l.x2) / 2 + (l.bend || 0);
     const midY = (l.y1 + l.y2) / 2 - (l.lift || 0);
     const pulse = 0.6 + 0.4 * Math.sin(t * 4);
@@ -304,10 +417,13 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
       fx.fill();
     }
     if (l.label) {
-      const lx = l.lx ?? (l.x1 + 2 * midX + l.x2) / 4;
+      let lx = l.lx ?? (l.x1 + 2 * midX + l.x2) / 4;
       const ly = l.ly ?? (l.y1 + 2 * midY + l.y2) / 4;
       fx.font = 'bold 13px "Trebuchet MS", "DejaVu Sans", sans-serif';
       const w = fx.measureText(l.label).width + 16;
+      // two labels in one lane never overlap: slide this one clear of any placed before it
+      for (const p of placed) if (Math.abs(p.y - ly) < 26 && Math.abs(p.x - lx) < (p.w + w) / 2 + 8) lx = p.x + (p.w + w) / 2 + 8;
+      placed.push({ x: lx, y: ly, w });
       fx.shadowBlur = 10;
       fx.fillStyle = 'rgba(28,14,6,0.92)';
       roundRect(fx, lx - w / 2, ly - 12, w, 24, 12);
@@ -326,7 +442,10 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
 
   function drawFx() {
     fx.clearRect(0, 0, W, H);
-    links.forEach(drawLink);
+    const placed = [];
+    links.forEach((l) => drawLink(l, placed));
+    if (trail) drawTrail(trail);
+    if (mode === 'victory') skyLanterns.forEach((l, i) => drawSkyLantern(fx, l.x + Math.sin(t * 0.9 + l.ph) * 10, l.y, l.s, Math.sin(t * 6 + i) * 0.5 + 0.5));
     fx.save();
     fx.globalCompositeOperation = 'lighter';
     for (const b of bolts) {
@@ -372,12 +491,12 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
       }
     }
     if (mode === 'defeat') {
-      fx.strokeStyle = 'rgba(170,200,255,0.35)';
-      fx.lineWidth = 1.2;
+      fx.strokeStyle = 'rgba(205,220,245,0.55)';
+      fx.lineWidth = 1.6;
       fx.beginPath();
       for (const d of rain) {
         fx.moveTo(d.x, d.y);
-        fx.lineTo(d.x - d.l * 0.25, d.y + d.l);
+        fx.lineTo(d.x - d.l * 0.4, d.y + d.l);
       }
       fx.stroke();
     }
@@ -400,6 +519,10 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     },
     setLinks(next) {
       links = next || [];
+    },
+    /** The selected card's flight path ({x1, y1, x2, y2}) or null. */
+    setTrail(next) {
+      trail = next;
     },
     burst,
     bolt,
