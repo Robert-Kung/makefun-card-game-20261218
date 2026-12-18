@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lantern Tide — A Harbor Card Duel</title>
+    <meta name="description" content="Lantern Tide: an original harbor card duel of lanterns, wax seals and tides. Four animal-folk rivals, forty unique cards, three piers." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 34'%3E%3Crect x='6' y='9' width='12' height='17' rx='4' fill='%23FFB33C' stroke='%23D9A441' stroke-width='2'/%3E%3Cpath d='M6 5H18L16 9H8Z' fill='%23D9A441'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" data-screen="title">
+      <div id="stage">
+        <canvas id="bgCanvas" class="layer-canvas" width="1280" height="800" aria-hidden="true"></canvas>
+
+        <main id="table" aria-label="Duel table">
+          <header id="rivalBar">
+            <div id="rivalPortrait"></div>
+            <div id="rivalInfo"></div>
+            <div id="speech" class="speech" aria-live="polite"></div>
+            <div id="rivalHand" class="opp-hand" aria-label="Rival hand"></div>
+            <div id="gauntlet" class="gauntlet"></div>
+            <div id="rivalStats" class="side-stats"></div>
+          </header>
+
+          <section id="arena" aria-label="Harbor piers">
+            <aside id="wheelPanel"></aside>
+            <div id="piers"></div>
+            <aside id="forecast" class="panel"></aside>
+          </section>
+
+          <footer id="playerBar">
+            <div id="playerStats" class="side-stats"></div>
+            <div id="hand" aria-label="Your hand"></div>
+            <div id="controls"></div>
+          </footer>
+
+          <div id="toast" class="toast" role="status"></div>
+          <div id="banner" class="banner"></div>
+        </main>
+
+        <canvas id="fxCanvas" class="layer-canvas" width="1280" height="800" aria-hidden="true"></canvas>
+
+        <section id="titleScreen" class="overlay" aria-label="Title screen"></section>
+        <section id="resultScreen" class="overlay" aria-label="Duel result"></section>
+        <section id="rulesModal" class="overlay modal" aria-label="Rules"></section>
+      </div>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
