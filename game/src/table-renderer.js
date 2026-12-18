@@ -1,19 +1,27 @@
 // table-renderer.js — the living Canvas backdrop beneath the cards and the FX layer above them.
-// Backdrop: mahogany rim, teal-slate linen mat, brass inlay, midnight harbour water (compass lines,
-// shimmer, lantern reflections) under the translucent piers, hanging lanterns and drifting motes.
+// Backdrop: mahogany rim, warm timber deck, brass inlay, moonlit harbour water (moon path, shimmer,
+// lantern reflections) under the translucent piers, hanging lanterns, drifting motes;
+// full-bleed skies: harbour dusk (title), a golden sunrise (victory), a midnight storm (defeat).
 // FX (pointer-events: none): synergy arcs, the card flight trail, clash bolts, spark bursts,
-// victory fireworks and rising sky lanterns, the defeat storm (silver rain, doused smoking lanterns).
+// victory confetti and rising sky lanterns, the defeat storm (silver rain, doused smoking lanterns).
 
 import { createRng } from './cards.js';
 
 const W = 1280;
 const H = 800;
-const WATER = { x: 272, y: 142, w: 736, h: 430 };
+const WATER = { x: 204, y: 114, w: 872, h: 474 };
 const LANTERNS = [
-  { x: 270, y: 136 },
-  { x: 1010, y: 136 },
+  { x: 205, y: 86 },
+  { x: 1077, y: 86 },
 ];
-const PIER_X = [400, 640, 880];
+const SKY_LANTERNS = [70, 190, 1090, 1210].map((x, i) => ({ x, y: 36 + (i % 3) * 22 }));
+// result skies: [centre, mid, outer, edge] glow and the skyline tint
+const SKIES = {
+  title: ['#3A6A70', '#1E4248', '#0E242A', '#060E12', 'rgba(4,10,12,0.75)'],
+  victory: ['#FFF2C0', '#FFC24E', '#C8661A', '#5A2406', 'rgba(74,30,6,0.55)'],
+  defeat: ['#3A4C8A', '#1E2A5C', '#0C1434', '#04060F', 'rgba(2,4,14,0.7)'],
+};
+const PIER_X = [348, 640, 932];
 
 /** A filled circle, optionally in `color`. */
 function dot(ctx, x, y, r, color) {
@@ -25,12 +33,7 @@ function dot(ctx, x, y, r, color) {
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+  ctx.roundRect(x, y, w, h, r);
 }
 
 function paintStatic(rng) {
@@ -39,43 +42,27 @@ function paintStatic(rng) {
   c.height = H;
   const ctx = c.getContext('2d');
 
-  // Mahogany woodgrain
+  // Mahogany rim
   ctx.fillStyle = '#4A1F10';
   ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < 10; i += 1) {
-    const y = rng() * H;
-    const amp = 2 + rng() * 6;
-    const freq = 0.004 + rng() * 0.01;
-    const phase = rng() * 6.28;
-    ctx.strokeStyle = rng() > 0.5 ? `rgba(20,6,2,${0.1 + rng() * 0.14})` : `rgba(150,70,35,${0.05 + rng() * 0.08})`;
-    ctx.lineWidth = 0.6 + rng() * 2.2;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x += 16) ctx.lineTo(x, y + Math.sin(x * freq + phase) * amp);
-    ctx.stroke();
-  }
 
-  // Teal-slate linen mat with linen weave
+  // Warm timber deck: broad planks in smooth tones, thin seams and butt joints (light on JPEG)
   const mx = 16;
   const my = 16;
   roundRect(ctx, mx, my, W - 2 * mx, H - 2 * my, 28);
   ctx.save();
   ctx.clip();
   const mat = ctx.createRadialGradient(W / 2, H * 0.48, 80, W / 2, H / 2, 820);
-  mat.addColorStop(0, '#2F5A5F');
-  mat.addColorStop(0.55, '#21434A');
-  mat.addColorStop(1, '#122A30');
+  mat.addColorStop(0, '#7A4A26');
+  mat.addColorStop(0.55, '#5C341A');
+  mat.addColorStop(1, '#341C0C');
   ctx.fillStyle = mat;
   ctx.fillRect(0, 0, W, H);
-  // soft linen mottling (low-frequency, so screenshots stay crisp and light)
-  for (let i = 0; i < 40; i += 1) {
-    const x = rng() * W;
-    const y = rng() * H;
-    const r = 40 + rng() * 120;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, rng() > 0.5 ? 'rgba(200,235,230,0.035)' : 'rgba(0,10,14,0.06)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  for (let y = my; y < H; y += 62) {
+    ctx.fillStyle = `rgba(${rng() > 0.5 ? '255,190,120,0.04' : '20,8,2,0.08'})`;
+    ctx.fillRect(0, y, W, 62);
+    ctx.fillStyle = 'rgba(24,10,3,0.3)';
+    ctx.fillRect(0, y, W, 2);
   }
 
   // Harbour water under the piers
@@ -86,22 +73,12 @@ function paintStatic(rng) {
   water.addColorStop(1, '#072431');
   ctx.fillStyle = water;
   ctx.fill();
-  // faint nautical compass: rhumb lines and rings centred on the harbour
-  const cx = WATER.x + WATER.w / 2;
-  const cy = WATER.y + WATER.h / 2;
-  ctx.strokeStyle = 'rgba(160,220,225,0.045)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let k = 0; k < 16; k += 1) {
-    const a = (k * Math.PI) / 8;
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(a) * 520, cy + Math.sin(a) * 520);
-  }
-  for (const r of [90, 170, 260]) {
-    ctx.moveTo(cx + r, cy);
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  }
-  ctx.stroke();
+  // the moon's silver path down the harbour
+  const moon = ctx.createRadialGradient(W / 2, WATER.y, 0, W / 2, WATER.y, 360);
+  moon.addColorStop(0, 'rgba(200,230,255,0.22)');
+  moon.addColorStop(1, 'rgba(200,230,255,0)');
+  ctx.fillStyle = moon;
+  ctx.fill();
   ctx.restore();
 
   // Brass inlay border
@@ -180,7 +157,6 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
   const motes = [];
   const sparks = [];
   const bolts = [];
-  const rockets = [];
   const rain = [];
   const confetti = [];
   const skyLanterns = [];
@@ -188,14 +164,13 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
   let t = 0;
   let last = 0;
   let running = false;
-  let fireworksOn = false;
-  let rocketTimer = 0;
+  let confettiOn = false;
 
-  for (let i = 0; i < 30; i += 1) {
+  for (let i = 0; i < 18; i += 1) {
     motes.push({ x: rng() * W, y: rng() * H, r: 0.8 + rng() * 2.2, vy: 6 + rng() * 14, ph: rng() * 6.28 });
   }
-  const golds = ['#FFD36B', '#F6B13A', '#FFF1C2', '#E0902A'];
-  for (let i = 0; i < 70; i += 1) {
+  const golds = ['#B8501A', '#FFF6D8', '#E0902A', '#7A3408'];
+  for (let i = 0; i < 90; i += 1) {
     confetti.push({ x: rng() * W, y: rng() * H, vy: 50 + rng() * 70, spin: rng() * 6, w: 6 + rng() * 6, h: 3 + rng() * 4, c: golds[i % 4], ph: rng() * 6.28 });
   }
   for (let i = 0; i < 200; i += 1) rain.push({ x: rng() * (W + 300), y: rng() * H, v: 560 + rng() * 300, l: 16 + rng() * 22 });
@@ -224,15 +199,6 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     burst(x2, y2, color, 30, 260);
   }
 
-  let launches = 0;
-  function launchRocket() {
-    const colors = ['#FFD36B', '#FF8A5C', '#6FC3FF', '#6EF0B4', '#FFF1C2'];
-    launches += 1;
-    const side = launches % 2 ? 40 + rng() * 220 : 1020 + rng() * 220;
-    const x = rng() < 0.3 ? 300 + rng() * 680 : side;
-    rockets.push({ x, y: H + 10, vy: -(640 + rng() * 220), tx: 50 + rng() * 260, color: colors[Math.floor(rng() * colors.length)] });
-  }
-
   function step(dt) {
     t += dt;
     for (const m of motes) {
@@ -256,24 +222,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
       bolts[i].age += dt;
       if (bolts[i].age > bolts[i].life) bolts.splice(i, 1);
     }
-    if (fireworksOn) {
-      rocketTimer -= dt;
-      if (rocketTimer <= 0) {
-        launchRocket();
-        rocketTimer = 0.1 + rng() * 0.14;
-      }
-    }
-    for (let i = rockets.length - 1; i >= 0; i -= 1) {
-      const r = rockets[i];
-      r.y += r.vy * dt;
-      r.vy += 380 * dt;
-      if (r.y <= r.tx || r.vy >= -60) {
-        burst(r.x, r.y, r.color, 80, 320);
-        burst(r.x, r.y, '#FFF4D6', 14, 140);
-        rockets.splice(i, 1);
-      }
-    }
-    if (fireworksOn) {
+    if (confettiOn) {
       for (const c of confetti) {
         c.y += c.vy * dt;
         c.x += Math.sin(t * 1.5 + c.ph) * 30 * dt;
@@ -298,7 +247,29 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     }
   }
 
+  /** Full-bleed skies: harbour dusk (title), a golden sunrise (victory) or the midnight storm. */
+  function drawSky(sky) {
+    const g = bg.createRadialGradient(W / 2, 190, 40, W / 2, 300, 900);
+    sky.slice(0, 4).forEach((c, i) => g.addColorStop([0, 0.3, 0.7, 1][i], c));
+    bg.fillStyle = g;
+    bg.fillRect(0, 0, W, H);
+    // the harbour skyline: gabled warehouses and ships' masts against the light
+    bg.fillStyle = sky[4];
+    for (let i = 0, x = 0; x < W; i += 1, x += 64) {
+      const h = 40 + ((i * 37) % 70);
+      bg.fillRect(x, H - h, 60, h);
+      bg.beginPath();
+      bg.moveTo(x - 4, H - h);
+      bg.lineTo(x + 30, H - h - 26);
+      bg.lineTo(x + 64, H - h);
+      bg.fill();
+      if (i % 4 === 1) bg.fillRect(x + 30, H - h - 150, 3, 130);
+    }
+    if (mode !== 'title') SKY_LANTERNS.forEach((l, i) => drawHangingLantern(bg, l.x, l.y, Math.sin(t * 9 + i) * 0.5 + 0.5, mode === 'defeat', t + i));
+  }
+
   function drawBackdrop() {
+    if (SKIES[mode]) return drawSky(SKIES[mode]);
     bg.drawImage(base, 0, 0);
     // water shimmer
     bg.save();
@@ -320,7 +291,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     const pools = [...LANTERNS.map((l) => ({ x: l.x, y: l.y + 30, r: 260 })), { x: 640, y: 690, r: 420 }];
     pools.forEach((p, i) => {
       const flick = 0.85 + 0.15 * Math.sin(t * 7 + i * 2.1) * Math.sin(t * 3.3 + i);
-      const warm = mode === 'defeat' ? 'rgba(90,120,200,' : 'rgba(255,170,70,';
+      const warm = 'rgba(255,170,70,';
       const g = bg.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
       g.addColorStop(0, `${warm}${(0.2 * flick).toFixed(3)})`);
       g.addColorStop(1, `${warm}0)`);
@@ -329,37 +300,28 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     });
     for (const m of motes) {
       const a = 0.25 + 0.35 * Math.sin(t * 2 + m.ph) ** 2;
-      dot(bg, m.x, m.y, m.r, mode === 'defeat' ? `rgba(160,190,255,${a * 0.6})` : `rgba(255,196,96,${a})`);
+      dot(bg, m.x, m.y, m.r, `rgba(255,196,96,${a})`);
     }
     // pier-lantern reflections: warm wavering streaks on the water below each pier head
     if (mode === 'table') {
       for (const [i, x] of PIER_X.entries()) {
-        for (let k = 0; k < 12; k += 1) {
-          const y = WATER.y + 40 + k * 32;
+        for (let k = 0; k < 8; k += 1) {
+          const y = WATER.y + 40 + k * 44;
           const w = 22 + 10 * Math.sin(t * 1.7 + k + i);
-          bg.fillStyle = `rgba(255,190,90,${(0.16 - k * 0.011).toFixed(3)})`;
+          bg.fillStyle = `rgba(255,190,90,${(0.16 - k * 0.016).toFixed(3)})`;
           bg.fillRect(x - w / 2 + Math.sin(t * 2.3 + k * 0.9 + i) * 6, y, w, 2);
         }
       }
     }
     bg.globalCompositeOperation = 'source-over';
-    if (mode !== 'title') LANTERNS.forEach((l, i) => drawHangingLantern(bg, l.x, l.y, Math.sin(t * 9 + i * 3) * 0.5 + 0.5, mode === 'defeat', t));
-    if (mode === 'defeat') {
-      bg.fillStyle = 'rgba(10,18,46,0.5)';
-      bg.fillRect(0, 0, W, H);
-      const storm = bg.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 820);
-      storm.addColorStop(0, 'rgba(6,10,30,0)');
-      storm.addColorStop(1, 'rgba(4,8,26,0.75)');
-      bg.fillStyle = storm;
-      bg.fillRect(0, 0, W, H);
-    }
+    LANTERNS.forEach((l, i) => drawHangingLantern(bg, l.x, l.y, Math.sin(t * 9 + i * 3) * 0.5 + 0.5));
   }
 
   /** Golden flight path from the selected card to a pier, sparks riding it. */
   function drawTrail(tr) {
     // a low skim off the hand that hooks up into the pier, clear of the medallion rails
-    const cx = tr.x2 - 10;
-    const cy = tr.y1 + 10;
+    const cx = tr.cx ?? tr.x2 - 10;
+    const cy = tr.cy ?? tr.y1 + 10;
     const at = (k) => [(1 - k) ** 2 * tr.x1 + 2 * (1 - k) * k * cx + k * k * tr.x2, (1 - k) ** 2 * tr.y1 + 2 * (1 - k) * k * cy + k * k * tr.y2];
     fx.save();
     fx.lineCap = 'round';
@@ -456,11 +418,6 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
       fx.stroke();
     }
     fx.shadowBlur = 0;
-    for (const r of rockets) {
-      fx.globalAlpha = 1;
-      fx.fillStyle = r.color;
-      fx.fillRect(r.x - 1.5, r.y, 3, 14);
-    }
     for (const s of sparks) {
       const a = Math.max(0, 1 - s.age / s.life);
       fx.fillStyle = s.color;
@@ -470,7 +427,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
       dot(fx, s.x, s.y, s.r * (0.6 + a * 0.6));
     }
     fx.restore();
-    if (fireworksOn) {
+    if (confettiOn) {
       for (const c of confetti) {
         fx.save();
         fx.translate(c.x, c.y);
@@ -506,8 +463,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
   return {
     setMode(next) {
       mode = next;
-      fireworksOn = next === 'victory';
-      if (next !== 'victory') rockets.length = 0;
+      confettiOn = next === 'victory';
     },
     setLinks(next) {
       links = next || [];

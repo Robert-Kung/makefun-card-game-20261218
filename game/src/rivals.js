@@ -14,7 +14,7 @@ export const RIVALS = [
     quips: {
       intro: ['Welcome aboard, landlubber. Mind the crates — some of them bite.'],
       telegraph: ['That sealed crate? Perfectly ordinary cargo. Trust me.', 'Two cards on the table, one in my sleeve. Fair trade.'],
-      countered: ['Hah! You read the wind better than my first mate.'],
+      countered: ['Hah! You read the wind better than my first mate.', 'Annoyingly clever.'],
       hurt: ['That one singed my whiskers!'],
       hit: ['Smuggled right past your guard!'],
       victory: ['I strike my colours, harbour-keeper. You sail truer than any fox.'],

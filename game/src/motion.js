@@ -4,6 +4,7 @@
 //
 //   dealHand(cards, fromEl, scale)       cards fly from the deck (or rival hand) into the fan
 //   flipReveal(flipper)                  the wax-sealed card turns face up
+//   flight(stage, html, a, b, k)         a played card arcs from hand to pier, 2 afterimages trailing
 //   snapToPier(cardEl, renderer, glow)   a deployed card slams onto the pier with a spark ring
 //   clashImpact(stage, at, text, opts)   shake + bolt + burst label ("+2 COUNTER!", "−3")
 //   victoryFlourish(panel, renderer)     golden crest pop, winning hand fans in, lanterns rise
@@ -57,6 +58,34 @@ export function flipReveal(flipper) {
     ],
     { duration: 700, easing: 'cubic-bezier(.4,.1,.2,1)', fill: 'forwards' },
   ).finished;
+}
+
+/**
+ * A card (`html`) arcing from stage point `a` to `b` over a raised control point, trailed by two
+ * fading afterimages. Still mode freezes the flight at progress `k` and keeps it on screen.
+ */
+export function flight(stage, html, a, b, k = 1, c = { x: (a.x + b.x) / 2 - 60, y: Math.min(a.y, b.y) - 70 }) {
+  if (calm() && k === 1) return done;
+  const pose = (u) => {
+    const v = 1 - u;
+    const x = v * v * a.x + 2 * v * u * c.x + u * u * b.x;
+    const y = v * v * a.y + 2 * v * u * c.y + u * u * b.y;
+    return `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${18 * Math.sin(u * Math.PI)}deg) scale(${1 + 0.1 * Math.sin(u * Math.PI)})`;
+  };
+  const runs = [0.35, 0.6, 1].map((o, n) => {
+    const el = document.createElement('div');
+    el.className = `flight ${n < 2 ? 'after' : ''}`;
+    el.style.opacity = o;
+    el.innerHTML = html;
+    stage.appendChild(el);
+    if (calm()) {
+      el.style.transform = pose(Math.max(0, k - (2 - n) * 0.1));
+      return done;
+    }
+    const frames = [0, 0.25, 0.5, 0.75, 1].map((u) => ({ transform: pose(u) }));
+    return el.animate(frames, { duration: 360, delay: (2 - n) * 45, easing: 'cubic-bezier(.4,.1,.6,1)', fill: 'both' }).finished.then(() => el.remove());
+  });
+  return runs[2];
 }
 
 export function snapToPier(cardEl, renderer, glow, at) {

@@ -10,7 +10,7 @@ import { createTableRenderer } from './table-renderer.js';
 import { createAudio } from './audio.js';
 import { bindInput } from './input.js';
 import { createUI } from './ui.js';
-import { setStill, dealHand, flipReveal, snapToPier, clashImpact, victoryFlourish, defeatDouse } from './motion.js';
+import { setStill, dealHand, flipReveal, flight, snapToPier, clashImpact, victoryFlourish, defeatDouse } from './motion.js';
 
 const root = document.getElementById('app');
 const stage = document.getElementById('stage');
@@ -93,7 +93,13 @@ function updateLinks() {
       }
     }
   });
+  // The rival's intent: a glowing arrow from its fanned hand to the pier it sealed.
+  const hand = ui.elementRect('#rivalHand .opp-fan');
+  const sealed = s.piers.findIndex((p) => p.sealed && p.foe);
+  const seal = sealed >= 0 && ui.slotRect(sealed, 'foe');
+  if (hand && seal) links.push({ x1: hand.x + hand.w - 20, y1: hand.y + hand.h - 24, x2: seal.x + seal.w / 2, y2: seal.y + 4, bend: -60, color: '#FF8A5C' });
   renderer.setLinks(links);
+  if (view.flight) return renderer.setTrail(view.flight);
   // The selected card's flight path to the pier under the pointer.
   const from = view.selected !== null && ui.elementRect(`[data-hand-index="${view.selected}"] .card`);
   const to = from && view.hoverPier !== null && !s.piers[view.hoverPier].player && ui.slotRect(view.hoverPier, 'you');
@@ -180,6 +186,7 @@ function deployTo(pier) {
     ui.toast('Select a card first (1–7), then Q / W / E.', 'warn');
     return;
   }
+  const from = ui.elementRect(`[data-hand-index="${view.selected}"] .card`);
   const res = deploy(s, view.selected, pier);
   if (!res.ok) {
     ui.toast(res.reason, 'warn');
@@ -187,22 +194,27 @@ function deployTo(pier) {
     return;
   }
   view.selected = null;
-  audio.play('snap');
   render();
   const slot = ui.slotRect(pier, 'you');
-  snapToPier(root.querySelector(`[data-slot="you-${pier}"] .card`), renderer, SUITS[res.card.suit].glow, { x: slot.x + slot.w / 2, y: slot.y + 10 });
-  const bd = cardPower(s.piers, 'player', pier, s.mods);
-  if (bd.parts.some((p) => p.tag === 'counter')) {
+  root.querySelector(`[data-slot="you-${pier}"] .card`).style.opacity = 0;
+  // it arcs from the hand, then lands (unless recalled or the duel changed): snap, maybe a counter
+  flight(stage, ui.cardHTML(res.card, { size: 'hand' }), center(from), center(slot)).then(() => {
+    if (s !== game.duel || s.piers[pier].player !== res.card) return;
+    const card = root.querySelector(`[data-slot="you-${pier}"] .card`); // re-query: renders replace it
+    card.style.opacity = '';
+    audio.play('snap');
+    snapToPier(card, renderer, SUITS[res.card.suit].glow, { x: slot.x + slot.w / 2, y: slot.y + 10 });
+    if (res.card.suit === 'gilt') ui.floatText(slot.x + slot.w / 2, slot.y + 30, '+1 LANTERN', 'gold');
+    if (view.resolving || !cardPower(s.piers, 'player', pier, s.mods).parts.some((p) => p.tag === 'counter')) return;
     audio.play('chime');
     counterImpact(pier);
-    speak('countered');
+    speak('countered', boardLine(pier));
     render();
     setTimeout(() => {
       view.impactPier = null;
       render();
     }, 1200);
-  }
-  if (res.card.suit === 'gilt') ui.floatText(slot.x + slot.w / 2, slot.y + 30, '+1 LANTERN', 'gold');
+  });
   if (res.drew.length) {
     audio.play('deal');
     ui.toast(`DRAW — ${res.drew[0].name} joins your hand.`);
@@ -219,6 +231,14 @@ function counterImpact(pier) {
   clashImpact(stage, { x: you.x + you.w / 2, y: (foe.y + foe.h + you.y) / 2 + 2 }, `+${bonus} COUNTER!`, {
     renderer, color: SUITS[game.duel.piers[pier].player.suit].glow, shakeEl: root.querySelector(`[data-slot="foe-${pier}"]`),
   });
+}
+
+/** The rival reacts to the board: "Tide on my Ember, gold beside it? Annoyingly clever." */
+function boardLine(pier, rng) {
+  const s = game.duel;
+  const name = (side, i) => SUITS[s.piers[i][side].suit].name;
+  const gold = [pier - 1, pier + 1].some((j) => s.piers[j]?.player?.suit === 'gilt');
+  return `${name('player', pier)} on my ${name('foe', pier)}${gold ? ', gold beside it' : ''}? ${rivalLine(s.rival, 'countered', rng)}`;
 }
 
 function recallFrom(pier) {
@@ -492,16 +512,22 @@ function stagedDuel(rivalId, seed, { player, foe, ...set }) {
 function shotTable() {
   const s = stagedDuel('maren', 4, {
     turn: 4,
-    player: { hp: 16, score: 1450, lanterns: 2, maxLanterns: 4, hand: ['ga06', 'ti06', 'em13', 'ga12'] },
-    foe: { hp: 13, score: 1020, hand: ['em07'] },
+    player: { hp: 16, score: 1450, lanterns: 2, maxLanterns: 4, hand: ['ga06', 'em13', 'ga12', 'gi05', 'ti06'] },
+    foe: { hp: 13, score: 1020, hand: ['em07', 'gi02', 'em05', 'ti04', 'gi07'] },
   });
   s.mods.player = ['bell', 'flare', 'anchor'];
   const pier = (you, foe, tide, sealed = false) => ({ player: you && makeInstance(you), foe: makeInstance(foe), sealed, tide });
   s.piers = [pier('ti01', 'em01', 'swell'), pier('gi06', 'em06', 'breakwater'), pier(null, 'em03', 'fog', true)];
-  Object.assign(view, { selected: 1, hoverPier: 2, speech: 'Clever. Annoyingly clever.', mood: 'startled' });
+  // The frozen beat: Undertow Mage mid-arc to East Lighthouse, whose seal is mid-flip.
+  Object.assign(view, { flying: 4, peek: 2, speech: boardLine(0, () => 0.99), mood: 'startled' });
   setScreen('duel');
   renderer.setMode('table');
   render();
+  const a = { x: 915, y: 730 };
+  const b = center(ui.slotRect(2, 'you'));
+  const c = { x: 965, y: 440 };
+  view.flight = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, cx: c.x, cy: c.y };
+  flight(stage, ui.cardHTML(s.player.hand[4], { size: 'pier' }), a, b, 0.55, c);
   counterImpact(0);
   render();
   renderer.prewarm(2);
