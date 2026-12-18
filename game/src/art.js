@@ -1,6 +1,6 @@
 // art.js — inline SVG for the shapes the UI recolours (suit emblems, keyword glyphs, lantern pips)
-// plus <img> hooks for the painted assets under game/art/: 40 bespoke card illustrations,
-// 4 rivals × 4 mood portraits and the static interface plates (art/ui/).
+// plus <img> hooks for the painted assets under game/art/: 60 bespoke card illustrations,
+// 6 rivals × 4 mood portraits, 12 relic icons and the static interface plates (art/ui/).
 // Inline SVG uses flat fills only (no gradient ids), so every copy renders identically.
 
 import { SUITS } from './cards.js';
@@ -11,7 +11,7 @@ const BRASS_DEEP = '#7A5A1E';
 
 const svg = (viewBox, body, cls = '') => `<svg class="${cls}" viewBox="${viewBox}" aria-hidden="true">${body}</svg>`;
 
-// ---------------------------------------------------------------- suit emblems (100×100)
+// ---- suit emblems (100×100)
 
 function flame(c, deep, light) {
   return `<path d="M50 4C56 20 70 28 76 44C82 60 80 78 68 88C60 95 40 95 32 88C20 78 18 60 26 46C30 39 34 36 36 28C42 36 42 42 44 48C48 34 44 18 50 4Z" fill="${c}" stroke="${deep}" stroke-width="3.5" stroke-linejoin="round"/>
@@ -60,7 +60,7 @@ export function suitEmblem(suitId, { mono = null, cls = 'emblem' } = {}) {
   return svg('0 0 100 100', body, cls);
 }
 
-// ---------------------------------------------------------------- keyword archetype glyphs (24×24)
+// ---- keyword archetype glyphs (24×24)
 
 const GLYPHS = {
   PIERCE: `<path d="M3 21L17 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M13 4L21 3L20 11Z" fill="currentColor"/><path d="M5 15L9 19" stroke="currentColor" stroke-width="2"/>`,
@@ -74,7 +74,7 @@ export function keywordGlyph(kw) {
   return svg('0 0 24 24', GLYPHS[kw] || GLYPHS.SURGE, 'glyph');
 }
 
-// ---------------------------------------------------------------- HUD icon (tinted by CSS currentColor)
+// ---- HUD icon (tinted by CSS currentColor)
 
 export function lanternIcon(cls = 'lantern-icon') {
   return svg(
@@ -87,7 +87,7 @@ export function lanternIcon(cls = 'lantern-icon') {
   );
 }
 
-// ---------------------------------------------------------------- painted assets under game/art/
+// ---- painted assets under game/art/
 
 const img = (src, cls) => `<img class="${cls}" src="./art/${src}.svg" alt="" draggable="false" />`;
 
@@ -106,3 +106,6 @@ export const portrait = (rivalId, mood = 'neutral') => img(`rivals/${rivalId}-${
 
 /** A card's bespoke illustration (art/cards/<id>.svg). */
 export const cardIllustration = (card) => img(`cards/${card.id}`, 'c-illus');
+
+/** A Harbor Relic icon (art/relics/<id>.svg), framed in gold by CSS. */
+export const relicIcon = (id) => img(`relics/${id}`, 'relic-img');

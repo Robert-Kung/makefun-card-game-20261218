@@ -1,7 +1,5 @@
 // input.js — keyboard and mouse wiring. It translates raw events into controller intents;
-// it never touches game state itself.
-//   1–5 select a hand card · Q/W/E deploy to West/Center/East · Space/Enter resolve the clash
-//   R tactical redraw · H rules · M mute · Esc cancel. Mouse: click, hover, drag a card onto a pier.
+// it never touches game state itself (keys: 1–7 · Q/W/E · Space · R · H · M · Esc; or drag a card).
 
 const KEY_PIER = { q: 0, w: 1, e: 2 };
 const DRAG_THRESHOLD = 9;
@@ -11,7 +9,7 @@ export function bindInput({ stage, getScale, controller }) {
     if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     controller.gesture();
     const key = ev.key.toLowerCase();
-    if (key >= '1' && key <= '6') controller.selectCard(Number(key) - 1);
+    if (key >= '1' && key <= '7') controller.selectCard(Number(key) - 1);
     else if (key in KEY_PIER) controller.deployTo(KEY_PIER[key]);
     else if (key === ' ' || key === 'enter') controller.confirm();
     else if (key === 'r') controller.redraw();

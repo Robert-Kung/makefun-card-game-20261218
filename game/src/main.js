@@ -1,9 +1,11 @@
-// main.js — wires the engine, rivals, renderer, UI, motion, audio and input into one game loop,
-// and builds the deterministic `?shot=table|title|victory|defeat` showcase states.
+// main.js — wires the engine, rivals, relics, puzzles, renderer, UI, motion, audio and input into one
+// game loop, and builds the deterministic `?shot=table|title|victory|defeat` showcase states.
 
 import { SUITS, makeInstance } from './cards.js';
 import { PIERS, createDuel, startTurn, deploy, recall, redraw, computeClash, applyClash, cardPower } from './engine.js';
 import { RIVALS, RIVAL_BY_ID, planTurn, rivalLine, EVENT_MOOD } from './rivals.js';
+import { RELIC_BY_ID, draftOptions } from './relics.js';
+import { PUZZLES, buildPuzzle } from './puzzles.js';
 import { createTableRenderer } from './table-renderer.js';
 import { createAudio } from './audio.js';
 import { bindInput } from './input.js';
@@ -30,29 +32,17 @@ const ui = createUI(root, { getScale: () => scale });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const center = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
-const game = { screen: 'title', rivalId: 'maren', defeated: new Set(), duel: null, rulesOpen: false };
+const game = { screen: 'title', rivalId: 'maren', defeated: new Set(), relics: [], draft: [], pick: null, solved: new Set(), duel: null, rulesOpen: false };
 let view = freshView();
 
 function freshView() {
   return {
-    selected: null,
-    hoverPier: null,
-    dragging: null,
-    resolving: false,
-    clash: null,
-    clashStep: -1,
-    revealed: new Set(),
-    flipping: new Set(),
-    displayHp: null,
-    mood: 'neutral',
-    speech: '',
-    impactPier: null,
-    muted: audio.muted,
-    defeated: game.defeated,
+    selected: null, hoverPier: null, dragging: null, resolving: false, clash: null, clashStep: -1, revealed: new Set(), flipping: new Set(),
+    displayHp: null, mood: 'neutral', speech: '', impactPier: null, muted: audio.muted, defeated: game.defeated, solved: game.solved,
   };
 }
 
-// ------------------------------------------------------------------ rendering
+// ---- rendering
 
 function render() {
   view.muted = audio.muted;
@@ -76,7 +66,7 @@ function updateLinks() {
     return (foe.y + foe.h + you.y) / 2;
   };
   s.piers.forEach((pier, i) => {
-    const bd = cardPower(s.piers, 'player', i);
+    const bd = cardPower(s.piers, 'player', i, s.mods);
     if (!bd) return;
     const you = ui.slotRect(i, 'you');
     const foe = ui.slotRect(i, 'foe');
@@ -93,7 +83,7 @@ function updateLinks() {
       for (const j of [i - 1, i + 1]) {
         if (!s.piers[j] || !s.piers[j].player) continue;
         const nb = ui.slotRect(j, 'you');
-        const bonus = cardPower(s.piers, 'player', j).parts.find((p) => p.tag === 'catalyst');
+        const bonus = cardPower(s.piers, 'player', j, s.mods).parts.find((p) => p.tag === 'catalyst');
         const ly = lane(i);
         links.push({
           x1: you.x + you.w / 2, y1: you.y + 8, x2: nb.x + nb.w / 2, y2: nb.y + 8, lift: 2 * (you.y + 8 - ly),
@@ -121,7 +111,7 @@ function setScreen(name) {
   ui.setScreen(name);
 }
 
-// ------------------------------------------------------------------ flow
+// ---- flow
 
 function showTitle() {
   setScreen('title');
@@ -132,11 +122,29 @@ function showTitle() {
 
 function startDuel(rivalId) {
   game.rivalId = rivalId;
-  game.duel = createDuel({ rival: RIVAL_BY_ID[rivalId], seed: (Math.random() * 1e9) >>> 0 });
+  if (game.pick) game.relics.push(game.pick);
+  game.pick = null;
+  game.duel = createDuel({ rival: RIVAL_BY_ID[rivalId], seed: (Math.random() * 1e9) >>> 0, relics: game.relics });
   view = freshView();
   setScreen('duel');
   renderer.setMode('table');
   nextTurn();
+}
+
+/** Tactical Harbor Puzzle `n`: one fixed turn — sink the rival before the tide turns. */
+function startPuzzle(n) {
+  if (view.resolving) return;
+  const s = buildPuzzle(Number(n));
+  const z = PUZZLES[s.puzzle];
+  game.duel = s;
+  game.rivalId = z.rival;
+  view = freshView();
+  view.speech = `PUZZLE ${s.puzzle + 1}/8 · ${z.name}: ${z.goal}`;
+  setScreen('duel');
+  renderer.setMode('table');
+  render();
+  dealHand(root.querySelectorAll('#hand .card'), document.getElementById('deckStack'), scale);
+  audio.play('deal');
 }
 
 function nextTurn() {
@@ -169,7 +177,7 @@ function deployTo(pier) {
   if (game.screen !== 'duel' || view.resolving) return;
   if (view.selected === null) {
     if (s.piers[pier].player) return recallFrom(pier);
-    ui.toast('Select a card first (1–5), then Q / W / E.', 'warn');
+    ui.toast('Select a card first (1–7), then Q / W / E.', 'warn');
     return;
   }
   const res = deploy(s, view.selected, pier);
@@ -183,7 +191,7 @@ function deployTo(pier) {
   render();
   const slot = ui.slotRect(pier, 'you');
   snapToPier(root.querySelector(`[data-slot="you-${pier}"] .card`), renderer, SUITS[res.card.suit].glow, { x: slot.x + slot.w / 2, y: slot.y + 10 });
-  const bd = cardPower(s.piers, 'player', pier);
+  const bd = cardPower(s.piers, 'player', pier, s.mods);
   if (bd.parts.some((p) => p.tag === 'counter')) {
     audio.play('chime');
     counterImpact(pier);
@@ -201,12 +209,14 @@ function deployTo(pier) {
   }
 }
 
-/** "+2 COUNTER!" bursts in the lane of `pier`, standing in for its canvas label meanwhile. */
+/** "+2 COUNTER!" bursts in the lane of `pier`, 2px low: 4px more clearance under the rival card. */
 function counterImpact(pier) {
+  const s = game.duel;
   const you = ui.slotRect(pier, 'you');
   const foe = ui.slotRect(pier, 'foe');
+  const bonus = cardPower(s.piers, 'player', pier, s.mods).parts.find((p) => p.tag === 'counter').value;
   view.impactPier = pier;
-  clashImpact(stage, { x: you.x + you.w / 2, y: (foe.y + foe.h + you.y) / 2 }, '+2 COUNTER!', {
+  clashImpact(stage, { x: you.x + you.w / 2, y: (foe.y + foe.h + you.y) / 2 + 2 }, `+${bonus} COUNTER!`, {
     renderer, color: SUITS[game.duel.piers[pier].player.suit].glow, shakeEl: root.querySelector(`[data-slot="foe-${pier}"]`),
   });
 }
@@ -286,8 +296,8 @@ async function resolveClash() {
   }
   if (report.blitz) {
     const victim = report.blitz === 'player' ? 'foe' : 'player';
-    view.displayHp[victim] = Math.max(0, view.displayHp[victim] - 4);
-    ui.banner(report.blitz === 'player' ? 'HARBOR BLITZ! +4' : 'RIVAL HARBOR BLITZ! +4', '#FFD36B');
+    view.displayHp[victim] = Math.max(0, view.displayHp[victim] - report.blitzDmg);
+    ui.banner(`${report.blitz === 'player' ? '' : 'RIVAL '}HARBOR BLITZ! +${report.blitzDmg}`, '#FFD36B');
     audio.play('combo');
     for (let i = 0; i < 3; i += 1) {
       const r = ui.slotRect(i, report.blitz === 'player' ? 'foe' : 'you');
@@ -301,6 +311,7 @@ async function resolveClash() {
   view.clash = null;
   view.clashStep = -1;
   view.displayHp = null;
+  if (s.puzzle !== undefined) return finishPuzzle();
   if (s.phase === 'over') {
     finishDuel();
     return;
@@ -320,14 +331,17 @@ function breakdownRows(report) {
     result: o.winner === 'player' ? `+${o.damage}` : o.winner === 'foe' ? `−${o.damage}` : '±0',
     cls: o.winner === 'player' ? 'won' : o.winner === 'foe' ? 'lost' : 'tie',
   }));
-  if (report.blitz) rows.push({ pier: 'Harbor Blitz', you: '', foe: '', result: report.blitz === 'player' ? '+4' : '−4', cls: report.blitz === 'player' ? 'won' : 'lost' });
+  if (report.blitz) rows.push({ pier: 'Harbor Blitz', you: '', foe: '', result: `${report.blitz === 'player' ? '+' : '−'}${report.blitzDmg}`, cls: report.blitz === 'player' ? 'won' : 'lost' });
   return rows;
 }
 
 function finishDuel() {
   const s = game.duel;
   const won = s.winner === 'player';
+  const fresh = won && !game.defeated.has(s.rival.id); // only a newly beaten rival yields a relic
   if (won) game.defeated.add(s.rival.id);
+  game.draft = fresh ? draftOptions(game.relics) : [];
+  game.pick = game.draft[0] ? game.draft[0].id : null;
   view.resolving = false;
   setScreen('result');
   render();
@@ -345,11 +359,34 @@ function finishDuel() {
     foeCards: s.stats.rivalCards,
     progress: game.defeated.size,
     defeated: game.defeated,
+    draft: game.draft,
+    pick: game.pick,
   });
   const panel = root.querySelector('.result-panel');
   if (won) victoryFlourish(panel, renderer);
   else defeatDouse(panel, renderer);
   audio.play(won ? 'victory' : 'defeat');
+}
+
+function finishPuzzle() {
+  const s = game.duel;
+  const ok = s.winner === 'player';
+  if (ok) game.solved.add(s.puzzle);
+  view.resolving = false;
+  setScreen('result');
+  render();
+  ui.showPuzzleResult(s.puzzle, ok);
+  const panel = root.querySelector('.result-panel');
+  if (ok) victoryFlourish(panel, renderer);
+  else defeatDouse(panel, renderer);
+  audio.play(ok ? 'victory' : 'defeat');
+}
+
+function pickRelic(id) {
+  game.pick = id;
+  ui.pickRelic(id);
+  ui.toast(`${RELIC_BY_ID[id].name} will sail with you into the next duel.`);
+  audio.play('select');
 }
 
 function pickRival(id) {
@@ -369,6 +406,26 @@ function nextRivalId() {
   return next ? next.id : RIVALS[0].id;
 }
 
+/** Click intents from `data-action` buttons (`data-arg` is passed through). */
+const ACTIONS = {
+  'start-game': () => startDuel(game.rivalId),
+  'pick-rival': pickRival,
+  rules: () => toggleRules(),
+  mute: () => controller.toggleMute(),
+  select: (i) => selectCard(Number(i)),
+  deploy: (i) => deployTo(Number(i)),
+  pier: (i) => deployTo(Number(i)),
+  recall: (i) => recallFrom(Number(i)),
+  resolve: () => resolveClash(),
+  redraw: () => doRedraw(),
+  'next-rival': () => startDuel(nextRivalId()),
+  'play-again': () => startDuel(game.rivalId),
+  rematch: () => startDuel(game.rivalId),
+  'choose-rival': () => showTitle(),
+  puzzle: (n) => startPuzzle(n),
+  draft: (id) => pickRelic(id),
+};
+
 const controller = {
   gesture: () => audio.unlock(),
   selectCard,
@@ -384,6 +441,7 @@ const controller = {
     if (game.rulesOpen) return toggleRules(false);
     if (game.screen === 'title') return startDuel(game.rivalId);
     if (game.screen === 'duel') return resolveClash();
+    if (game.screen === 'result' && game.duel.puzzle !== undefined) return startPuzzle(game.duel.winner === 'player' ? (game.duel.puzzle + 1) % 8 : game.duel.puzzle);
     if (game.screen === 'result') return game.duel.winner === 'player' ? startDuel(nextRivalId()) : startDuel(game.rivalId);
     return undefined;
   },
@@ -408,71 +466,39 @@ const controller = {
     else deployTo(pier);
   },
   action(name, arg) {
-    switch (name) {
-      case 'start-game':
-        return startDuel(game.rivalId);
-      case 'pick-rival':
-        return pickRival(arg);
-      case 'rules':
-        return toggleRules();
-      case 'mute':
-        return controller.toggleMute();
-      case 'select':
-        return selectCard(Number(arg));
-      case 'deploy':
-      case 'pier':
-        return view.selected !== null || name === 'deploy' ? deployTo(Number(arg)) : undefined;
-      case 'recall':
-        return recallFrom(Number(arg));
-      case 'resolve':
-        return resolveClash();
-      case 'redraw':
-        return doRedraw();
-      case 'next-rival':
-        return startDuel(nextRivalId());
-      case 'play-again':
-      case 'rematch':
-        return startDuel(game.rivalId);
-      case 'choose-rival':
-        return showTitle();
-      default:
-        return undefined;
-    }
+    if (name === 'pier' && view.selected === null) return undefined;
+    return ACTIONS[name]?.(arg);
   },
 };
 
 bindInput({ stage, getScale: () => scale, controller });
 ui.renderRules();
 
-// ------------------------------------------------------------------ deterministic showcase states
+// ---- deterministic showcase states
 
-function stagedDuel(rivalId, seed) {
+/** A duel frozen mid-gauntlet: `set` is merged into the state, its `player` and `foe` into those sides. */
+function stagedDuel(rivalId, seed, { player, foe, ...set }) {
   const s = createDuel({ rival: RIVAL_BY_ID[rivalId], seed });
   s.player.deck.length = 22;
   s.player.discard = ['em02', 'ga03', 'gi01', 'ti02', 'em04', 'ga01', 'gi03', 'ti03', 'em03'].map(makeInstance);
+  Object.assign(s, set);
+  Object.assign(s.player, player, { hand: player.hand.map(makeInstance) });
+  Object.assign(s.foe, foe, { hand: foe.hand.map(makeInstance) });
+  game.duel = s;
+  view = freshView();
   return s;
 }
 
 function shotTable() {
-  const s = stagedDuel('maren', 4);
-  s.turn = 4;
-  s.player.hp = 16;
-  s.foe.hp = 13;
-  s.player.score = 1450;
-  s.foe.score = 1020;
-  s.player.hand = ['ga06', 'ti06', 'em05', 'ga02'].map(makeInstance);
-  s.foe.hand = ['em07', 'em10'].map(makeInstance);
-  s.piers[0] = { player: makeInstance('ti01'), foe: makeInstance('em01'), sealed: false };
-  s.piers[1] = { player: makeInstance('gi06'), foe: makeInstance('em06'), sealed: false };
-  s.piers[2] = { player: null, foe: makeInstance('em03'), sealed: true };
-  s.player.maxLanterns = 4;
-  s.player.lanterns = 2;
-  game.duel = s;
-  view = freshView();
-  view.selected = 1;
-  view.hoverPier = 2;
-  view.speech = 'Tide on my Ember, gold beside it? Annoyingly clever.';
-  view.mood = 'startled';
+  const s = stagedDuel('maren', 4, {
+    turn: 4,
+    player: { hp: 16, score: 1450, lanterns: 2, maxLanterns: 4, hand: ['ga06', 'ti06', 'em13', 'ga12'] },
+    foe: { hp: 13, score: 1020, hand: ['em07'] },
+  });
+  s.mods.player = ['bell', 'flare', 'anchor'];
+  const pier = (you, foe, tide, sealed = false) => ({ player: you && makeInstance(you), foe: makeInstance(foe), sealed, tide });
+  s.piers = [pier('ti01', 'em01', 'swell'), pier('gi06', 'em06', 'breakwater'), pier(null, 'em03', 'fog', true)];
+  Object.assign(view, { selected: 1, hoverPier: 2, speech: 'Clever. Annoyingly clever.', mood: 'startled' });
   setScreen('duel');
   renderer.setMode('table');
   render();
@@ -481,71 +507,45 @@ function shotTable() {
   renderer.prewarm(2);
 }
 
-function shotVictory() {
-  const s = stagedDuel('maren', 9);
-  Object.assign(s, { turn: 6, phase: 'over', winner: 'player' });
-  Object.assign(s.player, { hp: 14, score: 3280, lanterns: 3, maxLanterns: 4 });
-  Object.assign(s.foe, { hp: 0, score: 1310 });
-  s.player.hand = ['ga02', 'em06', 'ti03', 'gi04'].map(makeInstance);
-  s.foe.hand = ['em02', 'gi07'].map(makeInstance);
-  game.duel = s;
-  game.defeated = new Set(['maren']);
-  view = freshView();
-  view.mood = 'defeated';
-  view.speech = rivalLine(s.rival, 'victory');
+/** A result screen over a staged duel; `d` is the extra showResult data. */
+function shotResult(kind, s, d) {
+  const won = kind === 'victory';
+  const mood = won ? 'defeated' : 'smug';
+  const line = rivalLine(s.rival, won ? 'victory' : 'defeat');
+  Object.assign(view, { mood, speech: line });
   setScreen('result');
   render();
-  ui.showResult('victory', {
-    rival: s.rival,
-    mood: 'defeated',
-    line: rivalLine(s.rival, 'victory'),
-    playerHp: 14,
-    rivalHp: 0,
-    score: 3280,
-    turns: 6,
-    bestCombo: { name: 'HARBOR BLITZ', value: 11 },
-    cards: ['ti08', 'gi05', 'ti10'].map(makeInstance),
-    progress: 1,
-    defeated: game.defeated,
+  ui.showResult(kind, { rival: s.rival, mood, line, playerHp: s.player.hp, rivalHp: s.foe.hp, score: s.player.score, turns: s.turn, progress: game.defeated.size, defeated: game.defeated, ...d });
+  (won ? victoryFlourish : defeatDouse)(root.querySelector('.result-panel'), renderer);
+}
+
+function shotVictory() {
+  game.defeated = new Set(['maren']);
+  const s = stagedDuel('maren', 9, {
+    turn: 6, phase: 'over', winner: 'player',
+    player: { hp: 14, score: 3280, lanterns: 3, maxLanterns: 4, hand: ['ga02', 'em06', 'ti03', 'gi04'] },
+    foe: { hp: 0, score: 1310, hand: ['em02', 'gi07'] },
   });
-  victoryFlourish(root.querySelector('.result-panel'), renderer);
+  game.pick = 'flare';
+  const draft = ['sextant', 'anchor', 'flare'].map((id) => RELIC_BY_ID[id]);
+  shotResult('victory', s, { bestCombo: { name: 'HARBOR BLITZ', value: 11 }, cards: ['ti14', 'gi05', 'ti10'].map(makeInstance), draft, pick: game.pick });
   renderer.prewarm(2.4);
 }
 
 function shotDefeat() {
-  const s = stagedDuel('bram', 13);
-  Object.assign(s, { turn: 7, phase: 'over', winner: 'foe' });
-  Object.assign(s.player, { hp: 0, score: 1840, lanterns: 0, maxLanterns: 3 });
-  Object.assign(s.foe, { hp: 9, score: 2410 });
-  s.player.hand = ['ga04', 'em02', 'ti07'].map(makeInstance);
-  s.foe.hand = ['gi03', 'em06', 'ti05'].map(makeInstance);
-  game.duel = s;
-  game.rivalId = 'bram';
   game.defeated = new Set(['maren', 'oru', 'vesper']);
-  view = freshView();
-  view.mood = 'smug';
-  view.speech = rivalLine(s.rival, 'defeat');
-  setScreen('result');
-  render();
-  ui.showResult('defeat', {
-    rival: s.rival,
-    mood: 'smug',
-    line: rivalLine(s.rival, 'defeat'),
-    playerHp: 0,
-    rivalHp: 9,
-    score: 1840,
-    turns: 7,
-    bestCombo: { name: 'TIDE SURGE', value: 7 },
-    breakdown: [
-      { pier: 'West Pier', you: 7, foe: 10, result: '−5', cls: 'lost' },
-      { pier: 'Central Crane', you: 8, foe: 3, result: '+3', cls: 'won' },
-      { pier: 'East Lighthouse', you: 4, foe: 10, result: '−5', cls: 'lost' },
-    ],
-    foeCards: ['ti06', 'gi05', 'em09'].map(makeInstance),
-    progress: 3,
-    defeated: game.defeated,
+  const s = stagedDuel('bram', 13, {
+    turn: 7, phase: 'over', winner: 'foe',
+    player: { hp: 0, score: 1840, lanterns: 0, maxLanterns: 3, hand: ['ga04', 'em02', 'ti07'] },
+    foe: { hp: 9, score: 2410, hand: ['gi03', 'em06', 'ti05'] },
   });
-  defeatDouse(root.querySelector('.result-panel'), renderer);
+  game.rivalId = 'bram';
+  const row = (pier, you, foe, result, cls) => ({ pier, you, foe, result, cls });
+  shotResult('defeat', s, {
+    bestCombo: { name: 'TIDE SURGE', value: 7 },
+    breakdown: [row('West Pier', 7, 10, '−5', 'lost'), row('Central Crane', 8, 3, '+3', 'won'), row('East Lighthouse', 4, 10, '−5', 'lost')],
+    foeCards: ['ti06', 'gi05', 'em09'].map(makeInstance),
+  });
   renderer.prewarm(1.2);
 }
 

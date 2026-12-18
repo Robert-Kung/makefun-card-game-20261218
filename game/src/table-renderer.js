@@ -15,6 +15,14 @@ const LANTERNS = [
 ];
 const PIER_X = [400, 640, 880];
 
+/** A filled circle, optionally in `color`. */
+function dot(ctx, x, y, r, color) {
+  if (color) ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -34,7 +42,7 @@ function paintStatic(rng) {
   // Mahogany woodgrain
   ctx.fillStyle = '#4A1F10';
   ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < 24; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     const y = rng() * H;
     const amp = 2 + rng() * 6;
     const freq = 0.004 + rng() * 0.01;
@@ -81,7 +89,7 @@ function paintStatic(rng) {
   // faint nautical compass: rhumb lines and rings centred on the harbour
   const cx = WATER.x + WATER.w / 2;
   const cy = WATER.y + WATER.h / 2;
-  ctx.strokeStyle = 'rgba(160,220,225,0.085)';
+  ctx.strokeStyle = 'rgba(160,220,225,0.045)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let k = 0; k < 16; k += 1) {
@@ -297,7 +305,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     roundRect(bg, WATER.x, WATER.y, WATER.w, WATER.h, 22);
     bg.clip();
     bg.lineWidth = 1.5;
-    for (let row = 0; row < 8; row += 1) {
+    for (let row = 0; row < 5; row += 1) {
       const y = WATER.y + 26 + row * 52;
       bg.strokeStyle = `rgba(140,220,230,${0.05 + 0.05 * Math.sin(t * 1.3 + row)})`;
       bg.beginPath();
@@ -321,10 +329,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     });
     for (const m of motes) {
       const a = 0.25 + 0.35 * Math.sin(t * 2 + m.ph) ** 2;
-      bg.fillStyle = mode === 'defeat' ? `rgba(160,190,255,${a * 0.6})` : `rgba(255,196,96,${a})`;
-      bg.beginPath();
-      bg.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-      bg.fill();
+      dot(bg, m.x, m.y, m.r, mode === 'defeat' ? `rgba(160,190,255,${a * 0.6})` : `rgba(255,196,96,${a})`);
     }
     // pier-lantern reflections: warm wavering streaks on the water below each pier head
     if (mode === 'table') {
@@ -376,10 +381,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     for (let k = 0; k < 14; k += 1) {
       const u = (k / 14 + t * 0.35) % 1;
       const [x, y] = at(u);
-      fx.fillStyle = k % 3 ? '#FFD36B' : '#FFF6D0';
-      fx.beginPath();
-      fx.arc(x + Math.sin(k * 7.3) * 6, y + Math.cos(k * 5.1) * 6, 1.6 + (k % 3), 0, Math.PI * 2);
-      fx.fill();
+      dot(fx, x + Math.sin(k * 7.3) * 6, y + Math.cos(k * 5.1) * 6, 1.6 + (k % 3), k % 3 ? '#FFD36B' : '#FFF6D0');
     }
     const [ex, ey] = at(0.97);
     const ring = fx.createRadialGradient(tr.x2, tr.y2, 0, tr.x2, tr.y2, 24);
@@ -387,10 +389,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     ring.addColorStop(1, 'rgba(255,190,80,0)');
     fx.fillStyle = ring;
     fx.fillRect(tr.x2 - 24, tr.y2 - 24, 48, 48);
-    fx.fillStyle = '#FFF4D0';
-    fx.beginPath();
-    fx.arc(ex, ey, 5, 0, Math.PI * 2);
-    fx.fill();
+    dot(fx, ex, ey, 5, '#FFF4D0');
     fx.restore();
   }
 
@@ -411,10 +410,7 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
     fx.stroke();
     fx.setLineDash([]);
     for (const [x, y] of [[l.x1, l.y1], [l.x2, l.y2]]) {
-      fx.fillStyle = l.color;
-      fx.beginPath();
-      fx.arc(x, y, 5, 0, Math.PI * 2);
-      fx.fill();
+      dot(fx, x, y, 5, l.color);
     }
     if (l.label) {
       let lx = l.lx ?? (l.x1 + 2 * midX + l.x2) / 4;
@@ -469,13 +465,9 @@ export function createTableRenderer(bgCanvas, fxCanvas, { seed = 7 } = {}) {
       const a = Math.max(0, 1 - s.age / s.life);
       fx.fillStyle = s.color;
       fx.globalAlpha = a * 0.18;
-      fx.beginPath();
-      fx.arc(s.x, s.y, s.r * 2.2, 0, Math.PI * 2);
-      fx.fill();
+      dot(fx, s.x, s.y, s.r * 2.2);
       fx.globalAlpha = a;
-      fx.beginPath();
-      fx.arc(s.x, s.y, s.r * (0.6 + a * 0.6), 0, Math.PI * 2);
-      fx.fill();
+      dot(fx, s.x, s.y, s.r * (0.6 + a * 0.6));
     }
     fx.restore();
     if (fireworksOn) {
